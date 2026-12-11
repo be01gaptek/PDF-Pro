@@ -1,0 +1,1598 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PDF Studio Pro">
+    <title>PDF Studio Pro - Baca, Edit & Konversi Dokumen</title>
+    <link id="pwa-manifest-link" rel="manifest" href="">
+    <link id="pwa-apple-icon" rel="apple-touch-icon" href="">
+    
+    <!-- Tailwind CSS untuk Desain Responsif & Modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome untuk Ikon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Pustaka Pemrosesan Dokumen (Client-Side) -->
+    <!-- PDF.js untuk merender & membaca PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- PDF-Lib untuk memodifikasi & menyimpan PDF -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <!-- Mammoth.js untuk membaca Word (.docx) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- SheetJS (xlsx) untuk membaca & membuat Excel (.xlsx) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- html2pdf.js untuk konversi HTML (dari Word/Excel) ke PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar Utama -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <!-- Logo -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md">
+                    <i class="fa-solid fa-file-pdf text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg text-slate-900 leading-tight">PDF Studio Pro</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">Baca, Edit & Konversi All-in-One</p>
+                </div>
+            </div>
+
+            <!-- Navigasi Mode (Tab) -->
+            <nav class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button onclick="switchTab('editor')" id="tab-editor" class="px-4 py-2 rounded-lg text-sm font-medium transition-all bg-white text-indigo-600 shadow-sm flex items-center gap-2">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                    <span>Baca & Edit PDF</span>
+                </button>
+                <button onclick="switchTab('converter')" id="tab-converter" class="px-4 py-2 rounded-lg text-sm font-medium transition-all text-slate-600 hover:text-slate-900 flex items-center gap-2">
+                    <i class="fa-solid fa-right-left"></i>
+                    <span>Konversi Dokumen</span>
+                </button>
+            </nav>
+
+            <!-- Info Keamanan & Tombol Install PWA Android -->
+            <div class="flex items-center gap-2">
+                <button onclick="installPwaApp()" id="btn-install-pwa" class="hidden px-3 py-1.5 rounded-full text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm flex items-center gap-1.5 transition-all">
+                    <i class="fa-brands fa-android"></i>
+                    <span>Install App</span>
+                </button>
+                <div class="hidden md:flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    <span>100% Lokal di Browser</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notifikasi Toast (Pengganti alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- KONTEN UTAMA -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ========================================== -->
+        <!-- BAGIAN 1: BACA & EDIT PDF                  -->
+        <!-- ========================================== -->
+        <section id="section-editor" class="space-y-6">
+            
+            <!-- Area Upload PDF Awal -->
+            <div id="pdf-upload-zone" class="bg-white border-2 border-dashed border-indigo-300 rounded-2xl p-10 text-center hover:border-indigo-500 transition-colors cursor-pointer shadow-sm" onclick="document.getElementById('pdf-file-input').click()" ondragover="event.preventDefault(); this.classList.add('border-indigo-600', 'bg-indigo-50/40');" ondragleave="this.classList.remove('border-indigo-600', 'bg-indigo-50/40');" ondrop="handlePdfDrop(event)">
+                <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" class="hidden" onchange="handlePdfUpload(event)">
+                <div class="w-16 h-16 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                </div>
+                <h2 class="text-xl font-semibold text-slate-800 mb-1">Unggah File PDF untuk Dibaca atau Diedit</h2>
+                <p class="text-sm text-slate-500 mb-4">Klik area ini atau seret file PDF Anda ke sini</p>
+                <button type="button" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl shadow-sm transition-all">
+                    Pilih File PDF
+                </button>
+            </div>
+
+            <!-- Workspace Editor PDF (Tersembunyi sebelum file diunggah) -->
+            <div id="pdf-workspace" class="hidden space-y-4">
+                
+                <!-- Toolbar Editor -->
+                <div class="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                    
+                    <!-- Navigasi Halaman & Zoom -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="changePage(-1)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-700 disabled:opacity-40" id="btn-prev-page" title="Halaman Sebelumnya">
+                            <i class="fa-solid fa-chevron-left"></i>
+                        </button>
+                        <span class="text-sm font-medium px-2">
+                            Hal <span id="page-num">1</span> / <span id="page-count">1</span>
+                        </span>
+                        <button onclick="changePage(1)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-700 disabled:opacity-40" id="btn-next-page" title="Halaman Berikutnya">
+                            <i class="fa-solid fa-chevron-right"></i>
+                        </button>
+                        <div class="h-5 w-px bg-slate-200 mx-1"></div>
+                        <button onclick="changeZoom(-0.2)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-700" title="Perkecil">
+                            <i class="fa-solid fa-magnifying-glass-minus"></i>
+                        </button>
+                        <span id="zoom-level" class="text-xs font-semibold text-slate-600 w-12 text-center">100%</span>
+                        <button onclick="changeZoom(0.2)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-700" title="Perbesar">
+                            <i class="fa-solid fa-magnifying-glass-plus"></i>
+                        </button>
+                    </div>
+
+                    <!-- Alat Anotasi / Edit -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="setTool('view')" id="tool-view" class="tool-btn px-3 py-2 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-hand"></i> Baca (Usap)
+                        </button>
+                        <button onclick="toggleFullReadMode()" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-900 text-white flex items-center gap-1.5 shadow-sm" title="Mode Baca Layar Penuh">
+                            <i class="fa-solid fa-expand"></i> Full View
+                        </button>
+                        <button onclick="setTool('text')" id="tool-text" class="tool-btn px-3 py-2 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-font"></i> Tambah Teks
+                        </button>
+                        <button onclick="openSignatureModal()" class="px-3 py-2 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-signature"></i> Tanda Tangan
+                        </button>
+                        <button onclick="setTool('highlight')" id="tool-highlight" class="tool-btn px-3 py-2 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-highlighter text-amber-500"></i> Sorot
+                        </button>
+                        <button onclick="undoLastAnnotation()" class="px-3 py-2 rounded-xl text-xs font-medium bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 flex items-center gap-1.5" title="Hapus Edit Terakhir">
+                            <i class="fa-solid fa-rotate-left"></i> Undo
+                        </button>
+                    </div>
+
+                    <!-- Aksi File -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="document.getElementById('pdf-file-input').click()" class="px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 border border-slate-200">
+                            Ganti File
+                        </button>
+                        <button onclick="saveEditedPdf()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-2 transition-all">
+                            <i class="fa-solid fa-download"></i> Simpan PDF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Opsi Tambahan saat Alat Teks / Sorot Aktif -->
+                <div id="tool-options-bar" class="hidden bg-indigo-50/70 border border-indigo-100 px-4 py-2.5 rounded-xl flex flex-wrap items-center gap-4 text-xs">
+                    <span class="font-semibold text-indigo-900" id="tool-instruction">Klik di mana saja pada halaman PDF untuk menambahkan teks.</span>
+                    <div id="text-controls" class="flex items-center gap-3">
+                        <input type="text" id="custom-text-input" placeholder="Ketik teks di sini..." class="px-3 py-1.5 rounded-lg border border-indigo-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-48 sm:w-64">
+                        <label class="flex items-center gap-1.5">
+                            <span>Warna:</span>
+                            <input type="color" id="text-color-input" value="#000000" class="w-6 h-6 rounded cursor-pointer border-0">
+                        </label>
+                        <label class="flex items-center gap-1.5">
+                            <span>Ukuran:</span>
+                            <select id="text-size-input" class="px-2 py-1 rounded-lg border border-indigo-200 bg-white">
+                                <option value="12">12px</option>
+                                <option value="16" selected>16px</option>
+                                <option value="20">20px</option>
+                                <option value="28">28px</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="highlight-controls" class="hidden flex flex-wrap items-center gap-3">
+                        <span class="font-medium text-slate-700">Warna Sorot:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="setHighlightColor('#facc15')" class="w-6 h-6 rounded-full bg-yellow-400 border-2 border-white shadow ring-1 ring-slate-300 hover:scale-110 transition-transform" title="Kuning"></button>
+                            <button type="button" onclick="setHighlightColor('#4ade80')" class="w-6 h-6 rounded-full bg-green-400 border-2 border-white shadow ring-1 ring-slate-300 hover:scale-110 transition-transform" title="Hijau"></button>
+                            <button type="button" onclick="setHighlightColor('#38bdf8')" class="w-6 h-6 rounded-full bg-sky-400 border-2 border-white shadow ring-1 ring-slate-300 hover:scale-110 transition-transform" title="Biru"></button>
+                            <button type="button" onclick="setHighlightColor('#f472b6')" class="w-6 h-6 rounded-full bg-pink-400 border-2 border-white shadow ring-1 ring-slate-300 hover:scale-110 transition-transform" title="Merah Muda"></button>
+                            <button type="button" onclick="setHighlightColor('#fb923c')" class="w-6 h-6 rounded-full bg-orange-400 border-2 border-white shadow ring-1 ring-slate-300 hover:scale-110 transition-transform" title="Oranye"></button>
+                        </div>
+                        <label class="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-indigo-200 cursor-pointer shadow-sm">
+                            <i class="fa-solid fa-palette text-indigo-600"></i>
+                            <span>Pilih Bebas:</span>
+                            <input type="color" id="highlight-color-input" value="#facc15" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Area Penampil Kanvas PDF & Lapisan Anotasi -->
+                <div id="pdf-viewer-container" class="relative bg-slate-200/80 rounded-2xl border border-slate-300 p-4 sm:p-8 overflow-auto flex flex-col items-center justify-center min-h-[65vh]">
+                    
+                    <!-- Kontrol Mengambang Saat Mode Full View Aktif -->
+                    <div id="full-view-controls" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-800/90 backdrop-blur-md text-white px-4 py-2 rounded-full shadow-xl border border-slate-700 flex items-center gap-3 text-xs">
+                        <button onclick="changePage(-1)" class="p-1.5 hover:bg-slate-700 rounded-full transition-colors" title="Sebelumnya">
+                            <i class="fa-solid fa-chevron-left"></i>
+                        </button>
+                        <span class="font-medium">Hal <span id="fv-page-num">1</span> / <span id="fv-page-count">1</span></span>
+                        <button onclick="changePage(1)" class="p-1.5 hover:bg-slate-700 rounded-full transition-colors" title="Berikutnya">
+                            <i class="fa-solid fa-chevron-right"></i>
+                        </button>
+                        <div class="h-4 w-px bg-slate-600"></div>
+                        <button onclick="toggleFullReadMode()" class="px-3 py-1 bg-rose-600 hover:bg-rose-700 rounded-full font-semibold flex items-center gap-1.5 transition-colors">
+                            <i class="fa-solid fa-compress"></i> Keluar
+                        </button>
+                    </div>
+
+                    <!-- Pembungkus Kanvas Ganda (Render PDF + Lapisan Edit/Sorot/Tanda Tangan) -->
+                    <div class="relative shadow-2xl bg-white rounded-sm overflow-hidden select-none">
+                        <canvas id="pdf-render-canvas" class="block max-w-full h-auto"></canvas>
+                        <canvas id="pdf-annotation-canvas" class="absolute inset-0 w-full h-full touch-none"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- BAGIAN 2: KONVERSI DOKUMEN                 -->
+        <!-- ========================================== -->
+        <section id="section-converter" class="hidden space-y-6">
+            
+            <div class="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm">
+                <div class="max-w-2xl mb-6">
+                    <h2 class="text-xl font-bold text-slate-900">Konverter Dokumen Universal</h2>
+                    <p class="text-sm text-slate-500 mt-1">Ubah format dokumen Anda secara instan tanpa mengunggah data ke server eksternal.</p>
+                </div>
+
+                <!-- Pilihan Jenis Konversi -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+                    <button onclick="selectConversionType('pdf-to-word')" id="conv-pdf-to-word" class="conv-card p-4 rounded-2xl border-2 border-indigo-600 bg-indigo-50/50 text-left transition-all">
+                        <div class="flex items-center gap-3 mb-2">
+                            <span class="w-9 h-9 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-file-pdf"></i></span>
+                            <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+                            <span class="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><i class="fa-solid fa-file-word"></i></span>
+                        </div>
+                        <h3 class="font-semibold text-sm text-slate-900">PDF ke Word</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Ekstrak teks PDF menjadi dokumen .doc</p>
+                    </button>
+
+                    <button onclick="selectConversionType('pdf-to-excel')" id="conv-pdf-to-excel" class="conv-card p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 bg-white text-left transition-all">
+                        <div class="flex items-center gap-3 mb-2">
+                            <span class="w-9 h-9 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-file-pdf"></i></span>
+                            <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+                            <span class="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-file-excel"></i></span>
+                        </div>
+                        <h3 class="font-semibold text-sm text-slate-900">PDF ke Excel</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Ubah baris teks PDF ke spreadsheet .xlsx</p>
+                    </button>
+
+                    <button onclick="selectConversionType('word-to-pdf')" id="conv-word-to-pdf" class="conv-card p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 bg-white text-left transition-all">
+                        <div class="flex items-center gap-3 mb-2">
+                            <span class="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><i class="fa-solid fa-file-word"></i></span>
+                            <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+                            <span class="w-9 h-9 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-file-pdf"></i></span>
+                        </div>
+                        <h3 class="font-semibold text-sm text-slate-900">Word ke PDF</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Konversi file .docx menjadi PDF rapi</p>
+                    </button>
+
+                    <button onclick="selectConversionType('excel-to-pdf')" id="conv-excel-to-pdf" class="conv-card p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 bg-white text-left transition-all">
+                        <div class="flex items-center gap-3 mb-2">
+                            <span class="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-file-excel"></i></span>
+                            <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
+                            <span class="w-9 h-9 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-file-pdf"></i></span>
+                        </div>
+                        <h3 class="font-semibold text-sm text-slate-900">Excel ke PDF</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Ubah tabel .xlsx / .xls menjadi PDF</p>
+                    </button>
+                </div>
+
+                <!-- Dropzone Konversi -->
+                <div class="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                    <input type="file" id="conv-file-input" accept=".pdf" class="hidden" onchange="handleConversionFile(event)">
+                    
+                    <div id="conv-prompt">
+                        <div class="w-14 h-14 bg-white border border-slate-200 rounded-2xl flex items-center justify-center mx-auto mb-3 text-indigo-600 text-xl shadow-sm">
+                            <i class="fa-solid fa-file-import"></i>
+                        </div>
+                        <h4 id="conv-title" class="font-semibold text-slate-800">Unggah File PDF untuk Dikonversi ke Word</h4>
+                        <p id="conv-subtitle" class="text-xs text-slate-500 mt-1 mb-4">Format yang didukung: .pdf</p>
+                        <button onclick="document.getElementById('conv-file-input').click()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl shadow-sm transition-all">
+                            Pilih Dokumen
+                        </button>
+                    </div>
+
+                    <!-- Status & Hasil Konversi -->
+                    <div id="conv-result-box" class="hidden max-w-lg mx-auto bg-white p-5 rounded-xl border border-slate-200 shadow-sm text-left">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-3 overflow-hidden">
+                                <i class="fa-solid fa-file-circle-check text-emerald-500 text-2xl"></i>
+                                <div class="truncate">
+                                    <p id="conv-filename" class="text-sm font-semibold text-slate-800 truncate">dokumen.pdf</p>
+                                    <p id="conv-status-text" class="text-xs text-emerald-600">Siap diunduh!</p>
+                                </div>
+                            </div>
+                            <button onclick="resetConverter()" class="text-xs text-slate-400 hover:text-slate-600 p-1">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <!-- Pratinjau Singkat Konten -->
+                        <div id="conv-preview-area" class="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs text-slate-600 max-h-40 overflow-y-auto mb-4 font-mono whitespace-pre-wrap"></div>
+
+                        <button id="btn-download-converted" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all">
+                            <i class="fa-solid fa-download"></i>
+                            <span>Unduh Hasil Konversi</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODAL TANDA TANGAN -->
+    <div id="signature-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-bold text-slate-900">Buat Tanda Tangan</h3>
+                <button onclick="closeSignatureModal()" class="text-slate-400 hover:text-slate-600">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 mb-3">Gambar tanda tangan Anda pada kotak di bawah ini:</p>
+            <div class="border-2 border-slate-200 rounded-xl bg-slate-50 overflow-hidden mb-4">
+                <canvas id="signature-pad" class="w-full h-44 cursor-crosshair touch-none"></canvas>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <button onclick="clearSignaturePad()" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl border border-slate-200">
+                    Hapus Ulang
+                </button>
+                <button onclick="applySignature()" class="px-5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm">
+                    Gunakan Tanda Tangan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- LOGIKA JAVASCRIPT                          -->
+    <!-- ========================================== -->
+    <script>
+        // Konfigurasi Worker PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // State Global Aplikasi
+        let pdfDoc = null;
+        let pdfBytes = null;
+        let currentPage = 1;
+        let totalPages = 0;
+        let currentScale = 1.2;
+        let currentTool = 'view'; // 'view', 'text', 'highlight', 'signature'
+        let pendingSignatureDataUrl = null;
+        let isFullView = false;
+        
+        // Menyimpan daftar anotasi per halaman: { pageNum: [ { type, x, y, ... } ] }
+        let pageAnnotations = {};
+        let isDrawingHighlight = false;
+        let highlightStart = { x: 0, y: 0 };
+        let currentHighlightColor = '#facc15';
+        // State Interaksi Objek (Tanda Tangan & Teks: Geser, Ubah Ukuran, Edit)
+        let selectedAnnotation = null;
+        let interactionMode = null; // 'drag' | 'resize'
+        let dragOffset = { x: 0, y: 0 };
+        let initialFontSize = 16;
+        let resizeStartX = 0;
+        const signatureImageCache = {};
+
+        // State Usap Layar (Swipe) untuk Mode Baca
+        let swipeStartX = 0;
+        let swipeStartY = 0;
+        let isSwiping = false;
+
+        // Elemen Kanvas
+        const renderCanvas = document.getElementById('pdf-render-canvas');
+        const renderCtx = renderCanvas.getContext('2d');
+        const annotCanvas = document.getElementById('pdf-annotation-canvas');
+        const annotCtx = annotCanvas.getContext('2d');
+
+        // ==========================================
+        // SISTEM NOTIFIKASI (TOAST)
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                info: 'bg-slate-800 text-white',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            const icons = {
+                info: 'fa-circle-info',
+                success: 'fa-circle-check',
+                error: 'fa-triangle-exclamation'
+            };
+
+            toast.className = `${colors[type]} px-4 py-3 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type]}"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // ==========================================
+        // NAVIGASI TAB UTAMA
+        // ==========================================
+        function switchTab(tabName) {
+            const secEditor = document.getElementById('section-editor');
+            const secConverter = document.getElementById('section-converter');
+            const tabEditor = document.getElementById('tab-editor');
+            const tabConverter = document.getElementById('tab-converter');
+
+            if (tabName === 'editor') {
+                secEditor.classList.remove('hidden');
+                secConverter.classList.add('hidden');
+                tabEditor.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all bg-white text-indigo-600 shadow-sm flex items-center gap-2';
+                tabConverter.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all text-slate-600 hover:text-slate-900 flex items-center gap-2';
+            } else {
+                secEditor.classList.add('hidden');
+                secConverter.classList.remove('hidden');
+                tabConverter.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all bg-white text-indigo-600 shadow-sm flex items-center gap-2';
+                tabEditor.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all text-slate-600 hover:text-slate-900 flex items-center gap-2';
+            }
+        }
+
+        // ==========================================
+        // MODUL 1: BACA & EDIT PDF
+        // ==========================================
+        function handlePdfDrop(event) {
+            event.preventDefault();
+            const zone = document.getElementById('pdf-upload-zone');
+            zone.classList.remove('border-indigo-600', 'bg-indigo-50/40');
+            const file = event.dataTransfer.files[0];
+            if (file) {
+                loadPdfFile(file);
+            }
+        }
+
+        async function handlePdfUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            await loadPdfFile(file);
+            event.target.value = '';
+        }
+
+        async function loadPdfFile(file) {
+            try {
+                showToast('Memuat dokumen PDF...', 'info');
+                const arrayBuffer = await file.arrayBuffer();
+                pdfBytes = new Uint8Array(arrayBuffer);
+                
+                // Muat dengan PDF.js untuk rendering
+                const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+                pdfDoc = await loadingTask.promise;
+                
+                totalPages = pdfDoc.numPages;
+                currentPage = 1;
+                pageAnnotations = {};
+                selectedAnnotation = null;
+
+                document.getElementById('page-count').textContent = totalPages;
+                document.getElementById('pdf-upload-zone').classList.add('hidden');
+                document.getElementById('pdf-workspace').classList.remove('hidden');
+
+                await renderPdfPage(currentPage);
+                showToast('PDF berhasil dimuat!', 'success');
+            } catch (error) {
+                console.error(error);
+                showToast('Gagal membaca file PDF. Pastikan file valid dan tidak dikunci password.', 'error');
+            }
+        }
+
+        async function changePage(delta) {
+            if (!pdfDoc) return;
+            const targetPage = currentPage + delta;
+            if (targetPage >= 1 && targetPage <= totalPages) {
+                currentPage = targetPage;
+                selectedAnnotation = null;
+                await renderPdfPage(currentPage);
+            }
+        }
+
+        function setHighlightColor(hexColor) {
+            currentHighlightColor = hexColor;
+            document.getElementById('highlight-color-input').value = hexColor;
+        }
+
+        document.getElementById('highlight-color-input').addEventListener('input', (e) => {
+            currentHighlightColor = e.target.value;
+        });
+
+        function hexToRgba(hex, alpha = 0.4) {
+            const cleanHex = hex.replace('#', '');
+            const r = parseInt(cleanHex.substring(0, 2), 16);
+            const g = parseInt(cleanHex.substring(2, 4), 16);
+            const b = parseInt(cleanHex.substring(4, 6), 16);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+        async function renderPdfPage(num) {
+            const page = await pdfDoc.getPage(num);
+            const viewport = page.getViewport({ scale: currentScale });
+
+            renderCanvas.width = viewport.width;
+            renderCanvas.height = viewport.height;
+            annotCanvas.width = viewport.width;
+            annotCanvas.height = viewport.height;
+
+            document.getElementById('page-num').textContent = num;
+            document.getElementById('fv-page-num').textContent = num;
+            document.getElementById('fv-page-count').textContent = totalPages;
+            document.getElementById('zoom-level').textContent = `${Math.round(currentScale * 100)}%`;
+            document.getElementById('btn-prev-page').disabled = (num <= 1);
+            document.getElementById('btn-next-page').disabled = (num >= totalPages);
+
+            const renderContext = {
+                canvasContext: renderCtx,
+                viewport: viewport
+            };
+
+            await page.render(renderContext).promise;
+            redrawAnnotations();
+        }
+
+        function toggleFullReadMode() {
+            isFullView = !isFullView;
+            const container = document.getElementById('pdf-viewer-container');
+            const fvControls = document.getElementById('full-view-controls');
+            
+            if (isFullView) {
+                setTool('view');
+                selectedAnnotation = null;
+                redrawAnnotations();
+                container.classList.add('fixed', 'inset-0', 'z-40', 'rounded-none', 'p-2', 'sm:p-6', 'bg-slate-900');
+                container.classList.remove('rounded-2xl', 'border');
+                fvControls.classList.remove('hidden');
+                showToast('Mode Full View aktif. Usap kiri/kanan untuk pindah halaman.', 'info');
+            } else {
+                container.classList.remove('fixed', 'inset-0', 'z-40', 'rounded-none', 'p-2', 'sm:p-6', 'bg-slate-900');
+                container.classList.add('rounded-2xl', 'border');
+                fvControls.classList.add('hidden');
+            }
+        }
+
+        function changeZoom(delta) {
+            const newScale = Math.max(0.5, Math.min(2.5, currentScale + delta));
+            if (newScale !== currentScale) {
+                currentScale = newScale;
+                renderPdfPage(currentPage);
+            }
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            if (tool !== 'view' && tool !== 'text') {
+                selectedAnnotation = null;
+                redrawAnnotations();
+            }
+            
+            // Reset tampilan tombol
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.className = 'tool-btn px-3 py-2 rounded-xl text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 flex items-center gap-1.5';
+            });
+
+            const activeBtn = document.getElementById(`tool-${tool}`);
+            if (activeBtn) {
+                activeBtn.className = 'tool-btn px-3 py-2 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1.5';
+            }
+
+            const optionsBar = document.getElementById('tool-options-bar');
+            const textControls = document.getElementById('text-controls');
+            const highlightControls = document.getElementById('highlight-controls');
+            const instruction = document.getElementById('tool-instruction');
+
+            if (tool === 'view') {
+                optionsBar.classList.add('hidden');
+                textControls.classList.add('hidden');
+                highlightControls.classList.add('hidden');
+                annotCanvas.style.cursor = 'grab';
+            } else if (tool === 'text') {
+                optionsBar.classList.remove('hidden');
+                textControls.classList.remove('hidden');
+                highlightControls.classList.add('hidden');
+                instruction.textContent = selectedAnnotation && selectedAnnotation.type === 'text'
+                    ? 'Edit teks/warna di samping, geser posisi, atau tarik sudut kanan bawah untuk ubah ukuran.'
+                    : 'Isi teks di samping lalu klik halaman PDF, atau klik teks yang ada untuk mengedit & menggesernya.';
+                annotCanvas.style.cursor = 'text';
+            } else if (tool === 'highlight') {
+                optionsBar.classList.remove('hidden');
+                textControls.classList.add('hidden');
+                highlightControls.classList.remove('hidden');
+                instruction.textContent = 'Klik dan seret pada area teks PDF untuk memberi sorotan stabilo.';
+                annotCanvas.style.cursor = 'crosshair';
+            } else if (tool === 'signature') {
+                optionsBar.classList.remove('hidden');
+                textControls.classList.add('hidden');
+                highlightControls.classList.add('hidden');
+                instruction.textContent = 'Klik pada halaman PDF untuk menempelkan tanda tangan (bisa digeser & diubah ukurannya).';
+                annotCanvas.style.cursor = 'copy';
+            }
+        }
+
+        // Sinkronisasi langsung input teks, warna, dan ukuran saat teks dipilih
+        document.getElementById('custom-text-input').addEventListener('input', (e) => {
+            if (selectedAnnotation && selectedAnnotation.type === 'text') {
+                selectedAnnotation.text = e.target.value;
+                redrawAnnotations();
+            }
+        });
+        document.getElementById('text-color-input').addEventListener('input', (e) => {
+            if (selectedAnnotation && selectedAnnotation.type === 'text') {
+                selectedAnnotation.color = e.target.value;
+                redrawAnnotations();
+            }
+        });
+        document.getElementById('text-size-input').addEventListener('change', (e) => {
+            if (selectedAnnotation && selectedAnnotation.type === 'text') {
+                selectedAnnotation.size = parseInt(e.target.value);
+                redrawAnnotations();
+            }
+        });
+
+        // Hitung kotak batas (bounding box) untuk Teks maupun Tanda Tangan
+        function getAnnotationBounds(item) {
+            if (item.type === 'signature') {
+                return {
+                    x: item.x * currentScale,
+                    y: item.y * currentScale,
+                    w: item.width * currentScale,
+                    h: item.height * currentScale
+                };
+            } else if (item.type === 'text') {
+                annotCtx.save();
+                annotCtx.font = `${item.size * currentScale}px Inter, sans-serif`;
+                const metrics = annotCtx.measureText(item.text || ' ');
+                annotCtx.restore();
+                const textW = Math.max(24, metrics.width);
+                const textH = item.size * currentScale * 1.2;
+                return {
+                    x: (item.x * currentScale) - 4,
+                    y: (item.y * currentScale) - (item.size * currentScale * 0.95),
+                    w: textW + 8,
+                    h: textH
+                };
+            }
+            return null;
+        }
+
+        // Interaksi Kanvas Anotasi (Mendukung Mouse & Touch)
+        function getCanvasCoords(e) {
+            const rect = annotCanvas.getBoundingClientRect();
+            const scaleX = annotCanvas.width / rect.width;
+            const scaleY = annotCanvas.height / rect.height;
+            const touch = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+            const clientX = touch ? touch.clientX : e.clientX;
+            const clientY = touch ? touch.clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY,
+                rawX: clientX,
+                rawY: clientY
+            };
+        }
+
+        // Cek apakah kursor berada di dalam Teks/Tanda Tangan atau titik ubah ukuran (handle)
+        function hitTestInteractiveAnnotation(pos) {
+            const list = pageAnnotations[currentPage] || [];
+            const handleSize = 14;
+            for (let i = list.length - 1; i >= 0; i--) {
+                const item = list[i];
+                if (item.type === 'signature' || item.type === 'text') {
+                    const b = getAnnotationBounds(item);
+                    if (!b) continue;
+
+                    // Cek sudut kanan bawah (Resize Handle)
+                    if (
+                        pos.x >= b.x + b.w - handleSize && pos.x <= b.x + b.w + handleSize &&
+                        pos.y >= b.y + b.h - handleSize && pos.y <= b.y + b.h + handleSize
+                    ) {
+                        return { item, mode: 'resize' };
+                    }
+                    // Cek badan objek (Drag)
+                    if (pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h) {
+                        return { item, mode: 'drag' };
+                    }
+                }
+            }
+            return null;
+        }
+
+        function selectAnnotationItem(item) {
+            selectedAnnotation = item;
+            if (item && item.type === 'text') {
+                // Tampilkan bilah edit teks agar user bisa langsung mengubah isi, warna & ukuran
+                document.getElementById('tool-options-bar').classList.remove('hidden');
+                document.getElementById('text-controls').classList.remove('hidden');
+                document.getElementById('highlight-controls').classList.add('hidden');
+                document.getElementById('tool-instruction').textContent = 'Edit teks/warna di samping, geser posisi, atau tarik sudut kanan bawah untuk memperbesar/memperkecil.';
+                document.getElementById('custom-text-input').value = item.text;
+                document.getElementById('text-color-input').value = item.color;
+                
+                // Tambahkan opsi ukuran dinamis jika hasil resize manual belum ada di dropdown
+                const sizeSelect = document.getElementById('text-size-input');
+                const roundedSize = Math.round(item.size);
+                if (![...sizeSelect.options].some(o => parseInt(o.value) === roundedSize)) {
+                    const opt = document.createElement('option');
+                    opt.value = roundedSize;
+                    opt.textContent = `${roundedSize}px`;
+                    sizeSelect.appendChild(opt);
+                }
+                sizeSelect.value = roundedSize;
+            }
+            redrawAnnotations();
+        }
+
+        function handlePointerDown(e) {
+            const pos = getCanvasCoords(e);
+            if (!pageAnnotations[currentPage]) pageAnnotations[currentPage] = [];
+
+            // 1. Cek interaksi dengan Teks atau Tanda Tangan yang sudah ada (geser / ubah ukuran / edit)
+            if (currentTool === 'view' || currentTool === 'signature' || currentTool === 'text') {
+                const hit = hitTestInteractiveAnnotation(pos);
+                if (hit) {
+                    if (e.cancelable) e.preventDefault();
+                    selectAnnotationItem(hit.item);
+                    interactionMode = hit.mode;
+                    dragOffset = {
+                        x: (pos.x / currentScale) - hit.item.x,
+                        y: (pos.y / currentScale) - hit.item.y
+                    };
+                    if (hit.item.type === 'text') {
+                        initialFontSize = hit.item.size;
+                        resizeStartX = pos.x;
+                    }
+                    return;
+                } else if (selectedAnnotation) {
+                    selectedAnnotation = null;
+                    if (currentTool === 'view') {
+                        document.getElementById('tool-options-bar').classList.add('hidden');
+                    }
+                    redrawAnnotations();
+                }
+            }
+
+            // 2. Jika mode Baca (view), mulai deteksi usap layar (Swipe) untuk pindah halaman
+            if (currentTool === 'view') {
+                isSwiping = true;
+                swipeStartX = pos.rawX;
+                swipeStartY = pos.rawY;
+                return;
+            }
+
+            // 3. Alat Tambah Teks Baru
+            if (currentTool === 'text') {
+                const textVal = document.getElementById('custom-text-input').value.trim();
+                if (!textVal) {
+                    showToast('Ketik teks terlebih dahulu pada kotak input di atas!', 'error');
+                    return;
+                }
+                const color = document.getElementById('text-color-input').value;
+                const size = parseInt(document.getElementById('text-size-input').value);
+                
+                const newText = {
+                    type: 'text',
+                    text: textVal,
+                    x: pos.x / currentScale,
+                    y: pos.y / currentScale,
+                    color: color,
+                    size: size
+                };
+                pageAnnotations[currentPage].push(newText);
+                setTool('view');
+                selectAnnotationItem(newText);
+                showToast('Teks ditambahkan! Geser, ubah teks di atas, atau tarik sudut kanan bawah untuk mengatur ukuran.', 'success');
+            } 
+            // 4. Alat Tempel Tanda Tangan Baru
+            else if (currentTool === 'signature' && pendingSignatureDataUrl) {
+                const newSig = {
+                    type: 'signature',
+                    dataUrl: pendingSignatureDataUrl,
+                    x: (pos.x / currentScale) - 65,
+                    y: (pos.y / currentScale) - 32,
+                    width: 130,
+                    height: 65
+                };
+                pageAnnotations[currentPage].push(newSig);
+                setTool('view');
+                selectAnnotationItem(newSig);
+                showToast('Tanda tangan ditempelkan! Geser atau tarik sudut biru untuk mengatur ukuran.', 'success');
+            }
+            // 5. Alat Sorot Stabilo
+            else if (currentTool === 'highlight') {
+                if (e.cancelable) e.preventDefault();
+                isDrawingHighlight = true;
+                highlightStart = pos;
+            }
+        }
+
+        function handlePointerMove(e) {
+            const pos = getCanvasCoords(e);
+
+            // Geser atau Ubah Ukuran Teks / Tanda Tangan
+            if (interactionMode && selectedAnnotation) {
+                if (e.cancelable) e.preventDefault();
+                if (interactionMode === 'drag') {
+                    selectedAnnotation.x = (pos.x / currentScale) - dragOffset.x;
+                    selectedAnnotation.y = (pos.y / currentScale) - dragOffset.y;
+                } else if (interactionMode === 'resize') {
+                    if (selectedAnnotation.type === 'signature') {
+                        selectedAnnotation.width = Math.max(30, (pos.x / currentScale) - selectedAnnotation.x);
+                        selectedAnnotation.height = Math.max(15, (pos.y / currentScale) - selectedAnnotation.y);
+                    } else if (selectedAnnotation.type === 'text') {
+                        const deltaX = (pos.x - resizeStartX) / currentScale;
+                        const newSize = Math.max(8, Math.min(96, Math.round(initialFontSize + deltaX * 0.35)));
+                        selectedAnnotation.size = newSize;
+                        const sizeSelect = document.getElementById('text-size-input');
+                        if (![...sizeSelect.options].some(o => parseInt(o.value) === newSize)) {
+                            const opt = document.createElement('option');
+                            opt.value = newSize;
+                            opt.textContent = `${newSize}px`;
+                            sizeSelect.appendChild(opt);
+                        }
+                        sizeSelect.value = newSize;
+                    }
+                }
+                redrawAnnotations();
+                return;
+            }
+
+            // Ubah ikon kursor saat hover di atas Teks atau Tanda Tangan
+            if ((currentTool === 'view' || currentTool === 'text') && !isSwiping) {
+                const hit = hitTestInteractiveAnnotation(pos);
+                if (hit) {
+                    annotCanvas.style.cursor = hit.mode === 'resize' ? 'nwse-resize' : 'move';
+                } else {
+                    annotCanvas.style.cursor = currentTool === 'text' ? 'text' : 'grab';
+                }
+            }
+
+            // Pratinjau Sorotan Stabilo
+            if (isDrawingHighlight && currentTool === 'highlight') {
+                if (e.cancelable) e.preventDefault();
+                redrawAnnotations();
+                annotCtx.fillStyle = hexToRgba(currentHighlightColor, 0.42);
+                annotCtx.fillRect(
+                    highlightStart.x,
+                    highlightStart.y,
+                    pos.x - highlightStart.x,
+                    pos.y - highlightStart.y
+                );
+            }
+        }
+
+        function handlePointerUp(e) {
+            // Selesai Geser/Resize Objek
+            if (interactionMode) {
+                interactionMode = null;
+                return;
+            }
+
+            // Selesai Usap Layar (Swipe) Pindah Halaman
+            if (isSwiping && currentTool === 'view') {
+                isSwiping = false;
+                const pos = getCanvasCoords(e);
+                const diffX = pos.rawX - swipeStartX;
+                const diffY = pos.rawY - swipeStartY;
+
+                // Deteksi usapan horizontal yang jelas (minimal 50px & lebih dominan dari vertikal)
+                if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY) * 1.2) {
+                    if (diffX < 0 && currentPage < totalPages) {
+                        changePage(1); // Usap ke kiri -> Halaman Berikutnya
+                    } else if (diffX > 0 && currentPage > 1) {
+                        changePage(-1); // Usap ke kanan -> Halaman Sebelumnya
+                    }
+                }
+                return;
+            }
+
+            // Selesai Sorotan Stabilo
+            if (isDrawingHighlight && currentTool === 'highlight') {
+                isDrawingHighlight = false;
+                const pos = getCanvasCoords(e);
+
+                const w = (pos.x - highlightStart.x) / currentScale;
+                const h = (pos.y - highlightStart.y) / currentScale;
+
+                if (Math.abs(w) > 3 && Math.abs(h) > 3) {
+                    pageAnnotations[currentPage].push({
+                        type: 'highlight',
+                        x: highlightStart.x / currentScale,
+                        y: highlightStart.y / currentScale,
+                        width: w,
+                        height: h,
+                        color: currentHighlightColor
+                    });
+                    showToast('Sorotan stabilo ditambahkan', 'success');
+                }
+                redrawAnnotations();
+            }
+        }
+
+        // Daftarkan Event Listener Mouse & Touch
+        annotCanvas.addEventListener('mousedown', handlePointerDown);
+        annotCanvas.addEventListener('mousemove', handlePointerMove);
+        annotCanvas.addEventListener('mouseup', handlePointerUp);
+        annotCanvas.addEventListener('touchstart', handlePointerDown, { passive: false });
+        annotCanvas.addEventListener('touchmove', handlePointerMove, { passive: false });
+        annotCanvas.addEventListener('touchend', handlePointerUp);
+
+        function drawSelectionFrame(bounds) {
+            if (!bounds) return;
+            annotCtx.save();
+            annotCtx.strokeStyle = '#4f46e5';
+            annotCtx.lineWidth = 1.5;
+            annotCtx.setLineDash([4, 3]);
+            annotCtx.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
+            annotCtx.setLineDash([]);
+
+            // Titik handle ubah ukuran di sudut kanan bawah
+            annotCtx.fillStyle = '#4f46e5';
+            annotCtx.beginPath();
+            annotCtx.arc(bounds.x + bounds.w, bounds.y + bounds.h, 6, 0, Math.PI * 2);
+            annotCtx.fill();
+            annotCtx.strokeStyle = '#ffffff';
+            annotCtx.lineWidth = 1.5;
+            annotCtx.stroke();
+            annotCtx.restore();
+        }
+
+        function redrawAnnotations() {
+            annotCtx.clearRect(0, 0, annotCanvas.width, annotCanvas.height);
+            const list = pageAnnotations[currentPage] || [];
+
+            list.forEach(item => {
+                if (item.type === 'text') {
+                    annotCtx.font = `${item.size * currentScale}px Inter, sans-serif`;
+                    annotCtx.fillStyle = item.color;
+                    annotCtx.fillText(item.text, item.x * currentScale, item.y * currentScale);
+                    if (selectedAnnotation === item) {
+                        drawSelectionFrame(getAnnotationBounds(item));
+                    }
+                } else if (item.type === 'highlight') {
+                    annotCtx.fillStyle = hexToRgba(item.color || '#facc15', 0.42);
+                    annotCtx.fillRect(
+                        item.x * currentScale,
+                        item.y * currentScale,
+                        item.width * currentScale,
+                        item.height * currentScale
+                    );
+                } else if (item.type === 'signature') {
+                    const drawSigBox = (img) => {
+                        const sx = item.x * currentScale;
+                        const sy = item.y * currentScale;
+                        const sw = item.width * currentScale;
+                        const sh = item.height * currentScale;
+
+                        annotCtx.drawImage(img, sx, sy, sw, sh);
+
+                        // Gambar kotak kontrol interaktif jika tanda tangan sedang dipilih
+                        if (selectedAnnotation === item) {
+                            drawSelectionFrame(getAnnotationBounds(item));
+                        }
+                    };
+
+                    if (signatureImageCache[item.dataUrl]) {
+                        drawSigBox(signatureImageCache[item.dataUrl]);
+                    } else {
+                        const img = new Image();
+                        img.src = item.dataUrl;
+                        img.onload = () => {
+                            signatureImageCache[item.dataUrl] = img;
+                            redrawAnnotations();
+                        };
+                    }
+                }
+            });
+        }
+
+        function undoLastAnnotation() {
+            if (pageAnnotations[currentPage] && pageAnnotations[currentPage].length > 0) {
+                const removed = pageAnnotations[currentPage].pop();
+                if (removed === selectedAnnotation) selectedAnnotation = null;
+                redrawAnnotations();
+                showToast('Edit terakhir dibatalkan', 'info');
+            }
+        }
+
+        // Modal Tanda Tangan
+        const sigCanvas = document.getElementById('signature-pad');
+        const sigCtx = sigCanvas.getContext('2d');
+        let isSigning = false;
+
+        function openSignatureModal() {
+            document.getElementById('signature-modal').classList.remove('hidden');
+            sigCanvas.width = sigCanvas.offsetWidth;
+            sigCanvas.height = sigCanvas.offsetHeight;
+            sigCtx.strokeStyle = '#0f172a';
+            sigCtx.lineWidth = 2.5;
+            sigCtx.lineCap = 'round';
+        }
+
+        function closeSignatureModal() {
+            document.getElementById('signature-modal').classList.add('hidden');
+        }
+
+        function clearSignaturePad() {
+            sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+        }
+
+        function getSigPos(e) {
+            const rect = sigCanvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        sigCanvas.addEventListener('mousedown', (e) => { isSigning = true; const p = getSigPos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y); });
+        sigCanvas.addEventListener('mousemove', (e) => { if (!isSigning) return; const p = getSigPos(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke(); });
+        sigCanvas.addEventListener('mouseup', () => { isSigning = false; });
+        sigCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); isSigning = true; const p = getSigPos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y); });
+        sigCanvas.addEventListener('touchmove', (e) => { e.preventDefault(); if (!isSigning) return; const p = getSigPos(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke(); });
+        sigCanvas.addEventListener('touchend', () => { isSigning = false; });
+
+        function applySignature() {
+            pendingSignatureDataUrl = sigCanvas.toDataURL('image/png');
+            closeSignatureModal();
+            setTool('signature');
+            showToast('Klik pada halaman PDF untuk menempelkan tanda tangan', 'info');
+        }
+
+        // Simpan PDF dengan PDF-Lib
+        async function saveEditedPdf() {
+            if (!pdfBytes) return;
+            try {
+                showToast('Menyimpan perubahan ke file PDF...', 'info');
+                const { PDFDocument, rgb, StandardFonts } = PDFLib;
+                const pdfDocLib = await PDFDocument.load(pdfBytes);
+                const helveticaFont = await pdfDocLib.embedFont(StandardFonts.Helvetica);
+                const pages = pdfDocLib.getPages();
+
+                for (const [pageNumStr, annotations] of Object.entries(pageAnnotations)) {
+                    const pageIndex = parseInt(pageNumStr) - 1;
+                    if (pageIndex < 0 || pageIndex >= pages.length) continue;
+
+                    const page = pages[pageIndex];
+                    const { height } = page.getSize();
+
+                    for (const item of annotations) {
+                        if (item.type === 'text') {
+                            // Konversi Hex ke RGB
+                            const hex = item.color.replace('#', '');
+                            const r = parseInt(hex.substring(0, 2), 16) / 255;
+                            const g = parseInt(hex.substring(2, 4), 16) / 255;
+                            const b = parseInt(hex.substring(4, 6), 16) / 255;
+
+                            page.drawText(item.text, {
+                                x: item.x,
+                                y: height - item.y, // Koordinat Y PDF dimulai dari bawah
+                                size: item.size,
+                                font: helveticaFont,
+                                color: rgb(r, g, b),
+                            });
+                        } else if (item.type === 'highlight') {
+                            const rectX = item.width < 0 ? item.x + item.width : item.x;
+                            const rectY = item.height < 0 ? item.y + item.height : item.y;
+                            const rectW = Math.abs(item.width);
+                            const rectH = Math.abs(item.height);
+                            const hex = (item.color || '#facc15').replace('#', '');
+                            const r = parseInt(hex.substring(0, 2), 16) / 255;
+                            const g = parseInt(hex.substring(2, 4), 16) / 255;
+                            const b = parseInt(hex.substring(4, 6), 16) / 255;
+
+                            page.drawRectangle({
+                                x: rectX,
+                                y: height - rectY - rectH,
+                                width: rectW,
+                                height: rectH,
+                                color: rgb(r, g, b),
+                                opacity: 0.38,
+                            });
+                        } else if (item.type === 'signature') {
+                            const pngImage = await pdfDocLib.embedPng(item.dataUrl);
+                            page.drawImage(pngImage, {
+                                x: item.x,
+                                y: height - item.y - item.height,
+                                width: item.width,
+                                height: item.height,
+                            });
+                        }
+                    }
+                }
+
+                const modifiedPdfBytes = await pdfDocLib.save();
+                triggerDownload(new Blob([modifiedPdfBytes], { type: 'application/pdf' }), 'Dokumen_Diedit.pdf');
+                showToast('PDF berhasil disimpan dan diunduh!', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Terjadi kesalahan saat menyimpan PDF.', 'error');
+            }
+        }
+
+        // ==========================================
+        // MODUL 2: KONVERSI DOKUMEN
+        // ==========================================
+        let currentConversionType = 'pdf-to-word';
+
+        const conversionMeta = {
+            'pdf-to-word': {
+                title: 'Unggah File PDF untuk Dikonversi ke Word',
+                subtitle: 'Format yang didukung: .pdf',
+                accept: '.pdf'
+            },
+            'pdf-to-excel': {
+                title: 'Unggah File PDF untuk Dikonversi ke Excel',
+                subtitle: 'Format yang didukung: .pdf',
+                accept: '.pdf'
+            },
+            'word-to-pdf': {
+                title: 'Unggah File Word (.docx) untuk Dikonversi ke PDF',
+                subtitle: 'Format yang didukung: .docx',
+                accept: '.docx'
+            },
+            'excel-to-pdf': {
+                title: 'Unggah File Excel (.xlsx / .xls) untuk Dikonversi ke PDF',
+                subtitle: 'Format yang didukung: .xlsx, .xls, .csv',
+                accept: '.xlsx,.xls,.csv'
+            }
+        };
+
+        function selectConversionType(type) {
+            currentConversionType = type;
+            document.querySelectorAll('.conv-card').forEach(card => {
+                card.className = 'conv-card p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 bg-white text-left transition-all';
+            });
+            document.getElementById(`conv-${type}`).className = 'conv-card p-4 rounded-2xl border-2 border-indigo-600 bg-indigo-50/50 text-left transition-all';
+
+            const meta = conversionMeta[type];
+            document.getElementById('conv-title').textContent = meta.title;
+            document.getElementById('conv-subtitle').textContent = meta.subtitle;
+            document.getElementById('conv-file-input').setAttribute('accept', meta.accept);
+            resetConverter();
+        }
+
+        function resetConverter() {
+            document.getElementById('conv-prompt').classList.remove('hidden');
+            document.getElementById('conv-result-box').classList.add('hidden');
+            document.getElementById('conv-file-input').value = '';
+        }
+
+        async function handleConversionFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showToast('Memproses konversi dokumen...', 'info');
+            const baseName = file.name.replace(/\.[^/.]+$/, "");
+
+            try {
+                if (currentConversionType === 'pdf-to-word') {
+                    const structuredPages = await extractStructuredContentFromPdf(file);
+                    let htmlBody = '';
+                    let previewLines = [];
+
+                    structuredPages.forEach((pageRows, idx) => {
+                        if (idx > 0) htmlBody += `<br style="page-break-before: always;" />`;
+                        
+                        // Kelompokkan baris berurutan yang memiliki banyak kolom menjadi satu kesatuan <table> HTML
+                        let i = 0;
+                        while (i < pageRows.length) {
+                            if (pageRows[i].isTableRow) {
+                                let tableRows = [];
+                                while (i < pageRows.length && pageRows[i].isTableRow) {
+                                    tableRows.push(pageRows[i].cells);
+                                    previewLines.push(pageRows[i].cells.join(' | '));
+                                    i++;
+                                }
+                                htmlBody += `<table border="1" cellspacing="0" cellpadding="6" style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 11pt;">`;
+                                tableRows.forEach((cells, rIdx) => {
+                                    const bg = rIdx === 0 ? 'background-color: #f1f5f9; font-weight: bold;' : '';
+                                    htmlBody += `<tr style="${bg}">${cells.map(c => `<td style="border: 1px solid #94a3b8; padding: 6px;">${escapeHtml(c)}</td>`).join('')}</tr>`;
+                                });
+                                htmlBody += `</table>`;
+                            } else {
+                                const text = pageRows[i].cells.join(' ');
+                                htmlBody += `<p style="margin: 6px 0;">${escapeHtml(text)}</p>`;
+                                previewLines.push(text);
+                                i++;
+                            }
+                        }
+                    });
+                    
+                    // Buat dokumen Word berbasis HTML (.doc) dengan dukungan tabel asli MS Word
+                    const wordHtml = `
+                        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                        <head><meta charset='utf-8'><title>${baseName}</title></head>
+                        <body style="font-family: Calibri, Arial, sans-serif; line-height: 1.5;">
+                            ${htmlBody}
+                        </body></html>
+                    `;
+                    const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
+                    showConversionResult(`${baseName}.doc`, previewLines.slice(0, 20).join('\n'), blob);
+                } 
+                else if (currentConversionType === 'pdf-to-excel') {
+                    const structuredPages = await extractStructuredContentFromPdf(file);
+                    const workbook = XLSX.utils.book_new();
+                    let previewLines = [];
+
+                    structuredPages.forEach((pageRows, pageIdx) => {
+                        // Pertahankan susunan sel & kolom persis sesuai koordinat tabel di PDF
+                        const aoa = pageRows.map(row => {
+                            previewLines.push(row.cells.join('\t'));
+                            return row.cells;
+                        });
+                        const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+                        
+                        // Atur lebar kolom otomatis agar rapi saat dibuka di Excel
+                        const maxCols = Math.max(...aoa.map(r => r.length), 1);
+                        worksheet['!cols'] = Array.from({ length: maxCols }, (_, colIdx) => {
+                            const maxLen = Math.max(...aoa.map(r => (r[colIdx] || '').length), 10);
+                            return { wch: Math.min(maxLen + 4, 45) };
+                        });
+
+                        XLSX.utils.book_append_sheet(workbook, worksheet, `Halaman_${pageIdx + 1}`);
+                    });
+                    
+                    const wbout = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+                    const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                    showConversionResult(`${baseName}.xlsx`, previewLines.slice(0, 20).join('\n'), blob);
+                }
+                else if (currentConversionType === 'word-to-pdf') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer });
+                    const styledHtml = `<div style="font-family: Arial, sans-serif; font-size: 12pt; line-height: 1.5; color: #1e293b;">${result.value}</div>`;
+                    const blob = await htmlToPdfBlob(styledHtml);
+                    showConversionResult(`${baseName}.pdf`, result.value.replace(/<[^>]*>?/gm, ' ').slice(0, 500), blob);
+                }
+                else if (currentConversionType === 'excel-to-pdf') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+                    let fullHtml = '<div style="font-family: Arial, sans-serif; font-size: 10pt;">';
+                    workbook.SheetNames.forEach((sheetName, idx) => {
+                        if (idx > 0) fullHtml += '<div style="page-break-before: always;"></div>';
+                        fullHtml += `<h3 style="margin-bottom: 8px; color: #0f172a;">${escapeHtml(sheetName)}</h3>`;
+                        const htmlTable = XLSX.utils.sheet_to_html(workbook.Sheets[sheetName]);
+                        fullHtml += htmlTable.replace('<table', '<table border="1" cellspacing="0" cellpadding="5" style="border-collapse: collapse; width: 100%; border-color: #cbd5e1;"');
+                    });
+                    fullHtml += '</div>';
+                    const blob = await htmlToPdfBlob(fullHtml);
+                    showConversionResult(`${baseName}.pdf`, `Berhasil mengonversi ${workbook.SheetNames.length} sheet Excel ke PDF.`, blob);
+                }
+            } catch (error) {
+                console.error(error);
+                showToast('Gagal mengonversi dokumen. Pastikan format file valid.', 'error');
+            }
+        }
+
+        // Helper: Ekstrak Struktur Teks & Tabel Berdasarkan Koordinat Kolom (X) dan Baris (Y)
+        async function extractStructuredContentFromPdf(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let pagesResult = [];
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                
+                // 1. Kelompokkan fragmen teks ke dalam baris berdasarkan toleransi koordinat Y (±4pt)
+                let rawRows = [];
+                textContent.items.forEach(item => {
+                    if (!item.str.trim()) return;
+                    const x = item.transform[4];
+                    const y = item.transform[5];
+                    const width = item.width || (item.str.length * 5);
+
+                    let targetRow = rawRows.find(r => Math.abs(r.y - y) <= 4);
+                    if (!targetRow) {
+                        targetRow = { y: y, items: [] };
+                        rawRows.push(targetRow);
+                    }
+                    targetRow.items.push({ x, width, str: item.str });
+                });
+
+                // Urutkan baris dari atas ke bawah
+                rawRows.sort((a, b) => b.y - a.y);
+
+                // 2. Deteksi batas kolom (X) dari seluruh baris di halaman ini untuk menjaga kesejajaran tabel
+                let rowSegmentsList = rawRows.map(row => {
+                    row.items.sort((a, b) => a.x - b.x);
+                    let cells = [];
+                    let currentCell = null;
+
+                    row.items.forEach(item => {
+                        if (!currentCell) {
+                            currentCell = { x: item.x, endX: item.x + item.width, text: item.str };
+                        } else {
+                            const gap = item.x - currentCell.endX;
+                            // Jika jarak antar teks > 14pt, anggap sebagai pemisah kolom tabel baru
+                            if (gap > 14) {
+                                cells.push(currentCell);
+                                currentCell = { x: item.x, endX: item.x + item.width, text: item.str };
+                            } else {
+                                currentCell.text += (gap > 2 ? ' ' : '') + item.str;
+                                currentCell.endX = Math.max(currentCell.endX, item.x + item.width);
+                            }
+                        }
+                    });
+                    if (currentCell) cells.push(currentCell);
+                    return cells;
+                });
+
+                // 3. Petakan sel ke indeks kolom yang sejajar secara vertikal
+                let columnAnchors = [];
+                rowSegmentsList.forEach(cells => {
+                    if (cells.length >= 2) {
+                        cells.forEach(cell => {
+                            const existingAnchor = columnAnchors.find(ax => Math.abs(ax - cell.x) <= 18);
+                            if (existingAnchor === undefined) {
+                                columnAnchors.push(cell.x);
+                            }
+                        });
+                    }
+                });
+                columnAnchors.sort((a, b) => a - b);
+
+                const structuredRows = rowSegmentsList.map(cells => {
+                    if (cells.length >= 2 && columnAnchors.length >= 2) {
+                        let alignedCells = new Array(columnAnchors.length).fill('');
+                        cells.forEach(cell => {
+                            // Cari indeks anchor kolom terdekat
+                            let bestIdx = 0;
+                            let minDist = Infinity;
+                            columnAnchors.forEach((ax, idx) => {
+                                const dist = Math.abs(ax - cell.x);
+                                if (dist < minDist) {
+                                    minDist = dist;
+                                    bestIdx = idx;
+                                }
+                            });
+                            alignedCells[bestIdx] = alignedCells[bestIdx]
+                                ? alignedCells[bestIdx] + ' ' + cell.text.trim()
+                                : cell.text.trim();
+                        });
+                        // Hapus kolom kosong di ujung kanan
+                        while (alignedCells.length > 1 && alignedCells[alignedCells.length - 1] === '') {
+                            alignedCells.pop();
+                        }
+                        return { isTableRow: true, cells: alignedCells };
+                    }
+                    return { isTableRow: false, cells: cells.map(c => c.text.trim()) };
+                });
+
+                pagesResult.push(structuredRows);
+            }
+            return pagesResult;
+        }
+
+        // Helper: Ekstrak Teks per Baris dari PDF
+        async function extractTextFromPdf(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let allLines = [];
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                
+                // Kelompokkan item berdasarkan koordinat Y yang berdekatan
+                let linesMap = {};
+                textContent.items.forEach(item => {
+                    const y = Math.round(item.transform[5]);
+                    if (!linesMap[y]) linesMap[y] = [];
+                    linesMap[y].push({ x: item.transform[4], str: item.str });
+                });
+
+                // Urutkan dari atas ke bawah (Y terbesar ke terkecil)
+                const sortedY = Object.keys(linesMap).sort((a, b) => b - a);
+                sortedY.forEach(y => {
+                    const lineStr = linesMap[y]
+                        .sort((a, b) => a.x - b.x)
+                        .map(item => item.str)
+                        .join(' ')
+                        .trim();
+                    if (lineStr) allLines.push(lineStr);
+                });
+            }
+            return allLines;
+        }
+
+        // Helper: Render HTML menjadi Blob PDF
+        function htmlToPdfBlob(htmlString) {
+            return new Promise((resolve, reject) => {
+                const wrapper = document.createElement('div');
+                wrapper.style.position = 'fixed';
+                wrapper.style.left = '-9999px';
+                wrapper.style.top = '0';
+                wrapper.style.width = '794px'; // Lebar standar A4 pada 96 DPI
+                wrapper.style.background = '#ffffff';
+                wrapper.style.padding = '20px';
+                wrapper.innerHTML = htmlString;
+                document.body.appendChild(wrapper);
+                
+                const opt = {
+                    margin: 10,
+                    filename: 'converted.pdf',
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true, logging: false },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                };
+
+                html2pdf().set(opt).from(wrapper).outputPdf('blob')
+                    .then((blob) => {
+                        document.body.removeChild(wrapper);
+                        resolve(blob);
+                    })
+                    .catch((err) => {
+                        if (wrapper.parentNode) document.body.removeChild(wrapper);
+                        reject(err);
+                    });
+            });
+        }
+
+        function showConversionResult(outputFilename, previewText, blob) {
+            document.getElementById('conv-prompt').classList.add('hidden');
+            document.getElementById('conv-result-box').classList.remove('hidden');
+            document.getElementById('conv-filename').textContent = outputFilename;
+            document.getElementById('conv-preview-area').textContent = previewText || '(Pratinjau dokumen siap diunduh)';
+
+            const btnDownload = document.getElementById('btn-download-converted');
+            btnDownload.onclick = () => triggerDownload(blob, outputFilename);
+            showToast('Konversi selesai! Silakan unduh hasilnya.', 'success');
+        }
+
+        function showConversionResult(outputFilename, previewText, blob) {
+            document.getElementById('conv-prompt').classList.add('hidden');
+            document.getElementById('conv-result-box').classList.remove('hidden');
+            document.getElementById('conv-filename').textContent = outputFilename;
+            document.getElementById('conv-preview-area').textContent = previewText || '(Pratinjau dokumen siap diunduh)';
+
+            const btnDownload = document.getElementById('btn-download-converted');
+            btnDownload.onclick = () => triggerDownload(blob, outputFilename);
+        }
+
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function escapeHtml(text) {
+            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        // ==========================================
+        // INISIALISASI PWA (ANDROID & GITHUB PAGES)
+        // ==========================================
+        let deferredInstallPrompt = null;
+
+        function setupPwaSupport() {
+            // 1. Buat Ikon Aplikasi Resolusi Tinggi (512x512) secara dinamis via Canvas
+            const iconCanvas = document.createElement('canvas');
+            iconCanvas.width = 512;
+            iconCanvas.height = 512;
+            const ictx = iconCanvas.getContext('2d');
+
+            const grad = ictx.createLinearGradient(0, 0, 512, 512);
+            grad.addColorStop(0, '#4f46e5');
+            grad.addColorStop(1, '#7c3aed');
+            ictx.fillStyle = grad;
+            ictx.beginPath();
+            ictx.roundRect(0, 0, 512, 512, 110);
+            ictx.fill();
+
+            ictx.fillStyle = '#ffffff';
+            ictx.font = 'bold 165px Inter, Arial, sans-serif';
+            ictx.textAlign = 'center';
+            ictx.textBaseline = 'middle';
+            ictx.fillText('PDF', 256, 235);
+
+            ictx.fillStyle = '#e0e7ff';
+            ictx.font = '600 54px Inter, Arial, sans-serif';
+            ictx.fillText('STUDIO PRO', 256, 355);
+
+            const iconDataUrl = iconCanvas.toDataURL('image/png');
+            document.getElementById('pwa-apple-icon').href = iconDataUrl;
+
+            // 2. Daftarkan Web App Manifest dinamis agar bisa di-install di Android
+            const manifestObj = {
+                name: 'PDF Studio Pro - Baca, Edit & Konversi',
+                short_name: 'PDF Studio',
+                description: 'Aplikasi baca, edit, tanda tangan, dan konversi PDF, Word, serta Excel 100% lokal.',
+                start_url: window.location.href,
+                display: 'standalone',
+                background_color: '#f8fafc',
+                theme_color: '#4f46e5',
+                orientation: 'any',
+                icons: [
+                    { src: iconDataUrl, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                    { src: iconDataUrl, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                ]
+            };
+
+            const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+            document.getElementById('pwa-manifest-link').href = URL.createObjectURL(manifestBlob);
+
+            // 3. Daftarkan Service Worker inline untuk dukungan caching offline
+            if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+                const swCode = `
+                    const CACHE_NAME = 'pdf-studio-pro-v1';
+                    self.addEventListener('install', (e) => {
+                        self.skipWaiting();
+                    });
+                    self.addEventListener('activate', (e) => {
+                        e.waitUntil(clients.claim());
+                    });
+                    self.addEventListener('fetch', (e) => {
+                        if (e.request.method !== 'GET') return;
+                        e.respondWith(
+                            fetch(e.request)
+                                .then((res) => {
+                                    const resClone = res.clone();
+                                    caches.open(CACHE_NAME).then((cache) => cache.put(e.request, resClone));
+                                    return res;
+                                })
+                                .catch(() => caches.match(e.request))
+                        );
+                    });
+                `;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+            }
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            document.getElementById('btn-install-pwa').classList.remove('hidden');
+        });
+
+        async function installPwaApp() {
+            if (!deferredInstallPrompt) {
+                showToast('Buka menu titik tiga Chrome di HP Anda lalu pilih "Tambahkan ke Layar Utama" / "Install App".', 'info');
+                return;
+            }
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === 'accepted') {
+                document.getElementById('btn-install-pwa').classList.add('hidden');
+                showToast('PDF Studio Pro berhasil dipasang ke perangkat Anda!', 'success');
+            }
+            deferredInstallPrompt = null;
+        }
+
+        setupPwaSupport();
+    </script>
+</body>
+</html>

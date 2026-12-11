@@ -1,0 +1,26 @@
+==========================================
+
+.gitignore untuk PDF Studio Pro (Web/PWA & Android)
+
+==========================================
+
+1. File Bawaan Sistem Operasi (Windows, macOS, Linux)
+
+.DS_Store .AppleDouble .LSOverride Thumbs.db ehthumbs.db Desktop.ini $RECYCLE.BIN/
+
+2. Editor Kode & IDE (VS Code, Android Studio, IntelliJ)
+
+.vscode/ .idea/ *.iml *.ipr *.iws *.swp *.swo *~
+
+3. File Dokumen Uji Coba & Sementara (Agar PDF/Word/Excel pribadi tidak ter-upload ke GitHub)
+
+*.pdf *.doc *.docx *.xls *.xlsx *.csv *.tmp *.log
+
+4. Build & Cache Android / TWA / Capacitor / Cordova (Jika nanti dibungkus ke APK/AAB)
+
+build/ .gradle/ local.properties captures/ .externalNativeBuild/ .cxx/ *.apk *.aab *.ap_ *.dex *.class *.jks *.keystore
+
+5. Node.js / Bundler (Jika menggunakan PWABuilder CLI atau tool lokal)
+
+node_modules/ dist/ .env .env.local
+
