@@ -311,6 +311,24 @@
                     </button>
                 </div>
 
+                <!-- Pilihan Mode Akurasi Konversi (Khusus PDF ke Word / Excel) -->
+                <div id="conv-fidelity-bar" class="mb-6 bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-1.5">
+                            <i class="fa-solid fa-wand-magic-sparkles text-indigo-600"></i> Mode Akurasi Konversi
+                        </span>
+                        <p class="text-xs text-slate-600 mt-0.5">Pilih tampilan identik 100% seperti aslinya atau teks/tabel mentah untuk diedit ulang.</p>
+                    </div>
+                    <div class="flex bg-white p-1 rounded-xl border border-indigo-200 shadow-sm shrink-0">
+                        <button type="button" onclick="setConversionFidelity('exact')" id="fidelity-exact" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition-all">
+                            100% Sama Persis Aslinya
+                        </button>
+                        <button type="button" onclick="setConversionFidelity('editable')" id="fidelity-editable" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all">
+                            Teks & Tabel Editabel
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Dropzone Konversi -->
                 <div class="border-2 border-dashed border-slate-300 rounded-2xl p-8 text-center bg-slate-50/50 hover:bg-slate-50 transition-colors">
                     <input type="file" id="conv-file-input" accept=".pdf" class="hidden" onchange="handleConversionFile(event)">
@@ -1229,6 +1247,20 @@
         // MODUL 2: KONVERSI DOKUMEN
         // ==========================================
         let currentConversionType = 'pdf-to-word';
+        let conversionFidelity = 'exact'; // 'exact' (100% identik visual & layout) | 'editable' (ekstrak teks & tabel)
+
+        function setConversionFidelity(mode) {
+            conversionFidelity = mode;
+            const btnExact = document.getElementById('fidelity-exact');
+            const btnEditable = document.getElementById('fidelity-editable');
+            if (mode === 'exact') {
+                btnExact.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition-all';
+                btnEditable.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all';
+            } else {
+                btnEditable.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition-all';
+                btnExact.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all';
+            }
+        }
 
         const conversionMeta = {
             'pdf-to-word': {
@@ -1260,6 +1292,13 @@
             });
             document.getElementById(`conv-${type}`).className = 'conv-card p-4 rounded-2xl border-2 border-indigo-600 bg-indigo-50/50 text-left transition-all';
 
+            const fidelityBar = document.getElementById('conv-fidelity-bar');
+            if (type === 'pdf-to-word' || type === 'pdf-to-excel') {
+                fidelityBar.classList.remove('hidden');
+            } else {
+                fidelityBar.classList.add('hidden');
+            }
+
             const meta = conversionMeta[type];
             document.getElementById('conv-title').textContent = meta.title;
             document.getElementById('conv-subtitle').textContent = meta.subtitle;
@@ -1273,18 +1312,91 @@
             document.getElementById('conv-file-input').value = '';
         }
 
+        // Helper Render Halaman PDF Resolusi Tinggi (HD) untuk Mode 100% Identik
+        async function renderPdfPagesAsHighRes(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let renderedPages = [];
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const baseViewport = page.getViewport({ scale: 1.0 });
+                const hdScale = 2.5; // Resolusi tajam (HD)
+                const hdViewport = page.getViewport({ scale: hdScale });
+
+                const canvas = document.createElement('canvas');
+                canvas.width = hdViewport.width;
+                canvas.height = hdViewport.height;
+                const ctx = canvas.getContext('2d');
+                await page.render({ canvasContext: ctx, viewport: hdViewport }).promise;
+
+                renderedPages.push({
+                    dataUrl: canvas.toDataURL('image/png'),
+                    ptWidth: baseViewport.width,
+                    ptHeight: baseViewport.height
+                });
+            }
+            return renderedPages;
+        }
+
         async function handleConversionFile(event) {
             const file = event.target.files[0];
             if (!file) return;
 
-            showToast('Menganalisis layout, logo, border & teks dokumen...', 'info');
+            showToast('Memproses dokumen dengan akurasi tinggi...', 'info');
             const baseName = file.name.replace(/\.[^/.]+$/, "");
 
             try {
                 if (currentConversionType === 'pdf-to-word') {
-                    const extractedPages = await extractRichContentFromPdf(file);
                     const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, PageBreak, ImageRun, AlignmentType } = window.docx;
-                    
+
+                    // MODE 1: 100% SAMA PERSIS ASLINYA (Exact Visual & Layout Fidelity)
+                    if (conversionFidelity === 'exact') {
+                        const hdPages = await renderPdfPagesAsHighRes(file);
+                        const sections = [];
+
+                        for (let idx = 0; idx < hdPages.length; idx++) {
+                            const p = hdPages[idx];
+                            const imgBytes = await dataUrlToUint8Array(p.dataUrl);
+                            // Konversi point PDF ke pixel Word (96 DPI = 1.3333 px per pt) & twips (20 twips per pt)
+                            const wordPxW = Math.round(p.ptWidth * 1.3333);
+                            const wordPxH = Math.round(p.ptHeight * 1.3333);
+                            const pageTwipsW = Math.round(p.ptWidth * 20);
+                            const pageTwipsH = Math.round(p.ptHeight * 20);
+
+                            sections.push({
+                                properties: {
+                                    page: {
+                                        size: { width: pageTwipsW, height: pageTwipsH },
+                                        margin: { top: 0, right: 0, bottom: 0, left: 0 }
+                                    }
+                                },
+                                children: [
+                                    new Paragraph({
+                                        spacing: { before: 0, after: 0, line: 240 },
+                                        children: [
+                                            new ImageRun({
+                                                data: imgBytes,
+                                                transformation: { width: wordPxW, height: wordPxH }
+                                            })
+                                        ]
+                                    })
+                                ]
+                            });
+                        }
+
+                        const doc = new Document({ sections });
+                        const blob = await Packer.toBlob(doc);
+                        showConversionResult(
+                            `${baseName}.docx`,
+                            `Berhasil mengonversi ${hdPages.length} halaman PDF ke .docx dengan tata letak, gradien, logo & font 100% identik seperti file aslinya.`,
+                            blob
+                        );
+                        return;
+                    }
+
+                    // MODE 2: EKSTRAK TEKS & TABEL EDITABEL
+                    const extractedPages = await extractRichContentFromPdf(file);
                     let docChildren = [];
                     let previewLines = [];
 
@@ -1416,6 +1528,39 @@
                     showConversionResult(`${baseName}.docx`, previewLines.slice(0, 22).join('\n'), blob);
                 } 
                 else if (currentConversionType === 'pdf-to-excel') {
+                    // MODE 1: 100% SAMA PERSIS ASLINYA (Exact Visual & Layout Fidelity di Excel)
+                    if (conversionFidelity === 'exact') {
+                        const hdPages = await renderPdfPagesAsHighRes(file);
+                        const workbook = new ExcelJS.Workbook();
+
+                        for (let idx = 0; idx < hdPages.length; idx++) {
+                            const p = hdPages[idx];
+                            const worksheet = workbook.addWorksheet(`Halaman_${idx + 1}`, {
+                                views: [{ showGridLines: false }]
+                            });
+                            const imageId = workbook.addImage({
+                                base64: p.dataUrl,
+                                extension: 'png',
+                            });
+                            const excelW = Math.round(p.ptWidth * 1.25);
+                            const excelH = Math.round(p.ptHeight * 1.25);
+                            worksheet.addImage(imageId, {
+                                tl: { col: 0, row: 0 },
+                                ext: { width: excelW, height: excelH }
+                            });
+                        }
+
+                        const buffer = await workbook.xlsx.writeBuffer();
+                        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                        showConversionResult(
+                            `${baseName}.xlsx`,
+                            `Berhasil mengonversi ${hdPages.length} halaman PDF ke .xlsx dengan tata letak, border tabel, dan logo 100% sama persis seperti aslinya.`,
+                            blob
+                        );
+                        return;
+                    }
+
+                    // MODE 2: EKSTRAK SEL & BORDER EDITABEL
                     const extractedPages = await extractRichContentFromPdf(file);
                     const workbook = new ExcelJS.Workbook();
                     let previewLines = [];
