@@ -321,10 +321,10 @@
                     </div>
                     <div class="flex bg-white p-1 rounded-xl border border-indigo-200 shadow-sm shrink-0">
                         <button type="button" onclick="setConversionFidelity('exact')" id="fidelity-exact" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition-all">
-                            100% Sama Persis Aslinya
+                            Visual Asli + Teks Editabel
                         </button>
                         <button type="button" onclick="setConversionFidelity('editable')" id="fidelity-editable" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all">
-                            Teks & Tabel Editabel
+                            Teks & Tabel Bersih
                         </button>
                     </div>
                 </div>
@@ -1339,6 +1339,137 @@
             return renderedPages;
         }
 
+        // Helper Hybrid: Render Latar Belakang (Gradien, Logo, Grafis TANPA Teks) + Ekstrak Teks Editabel Presisi
+        async function extractHybridPageLayers(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let hybridPages = [];
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const baseViewport = page.getViewport({ scale: 1.0 });
+                const hdScale = 2.0;
+                const hdViewport = page.getViewport({ scale: hdScale });
+
+                // 1. Render halaman penuh terlebih dahulu
+                const bgCanvas = document.createElement('canvas');
+                bgCanvas.width = hdViewport.width;
+                bgCanvas.height = hdViewport.height;
+                const bgCtx = bgCanvas.getContext('2d');
+                await page.render({ canvasContext: bgCtx, viewport: hdViewport }).promise;
+
+                // 2. Ekstrak seluruh item teks beserta posisi, ukuran, warna & gaya aslinya
+                const textContent = await page.getTextContent();
+                const styles = textContent.styles || {};
+                let rawRows = [];
+
+                textContent.items.forEach(item => {
+                    if (!item.str.trim()) return;
+                    const x = item.transform[4];
+                    const y = item.transform[5];
+                    const fontSizePt = Math.round(Math.hypot(item.transform[0], item.transform[1])) || 11;
+                    const width = item.width || (item.str.length * (fontSizePt * 0.52));
+                    const styleInfo = styles[item.fontName] || {};
+                    const fontFamilyStr = (styleInfo.fontFamily || item.fontName || '').toLowerCase();
+                    const isBold = fontFamilyStr.includes('bold') || fontFamilyStr.includes('black') || fontFamilyStr.includes('heavy') || fontSizePt >= 14;
+
+                    // Ambil sampel warna teks asli dari piksel di sekitar tengah kotak teks sebelum dibersihkan
+                    const sampleX = Math.min(bgCanvas.width - 2, Math.max(1, Math.round((x + width * 0.35) * hdScale)));
+                    const sampleY = Math.min(bgCanvas.height - 2, Math.max(1, Math.round((baseViewport.height - y - fontSizePt * 0.35) * hdScale)));
+                    let textColorHex = '0F172A';
+                    try {
+                        const px = bgCtx.getImageData(sampleX, sampleY, 1, 1).data;
+                        // Pastikan warna piksel cukup kontras (bukan latar putih terang)
+                        if (px[0] < 225 || px[1] < 225 || px[2] < 225) {
+                            textColorHex = [px[0], px[1], px[2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+                        }
+                    } catch (e) {}
+
+                    // Hapus piksel teks pada layer background dengan menyampling warna latar tepat di atas kotak teks
+                    // sehingga gradien, logo & bola 3D tetap utuh 100% tanpa teks ganda!
+                    try {
+                        const padX = 2 * hdScale;
+                        const padTop = fontSizePt * 0.95 * hdScale;
+                        const padBottom = fontSizePt * 0.28 * hdScale;
+                        const rx = Math.max(0, Math.floor(x * hdScale - padX));
+                        const ry = Math.max(0, Math.floor((baseViewport.height - y) * hdScale - padTop));
+                        const rw = Math.min(bgCanvas.width - rx, Math.ceil(width * hdScale + padX * 2));
+                        const rh = Math.min(bgCanvas.height - ry, Math.ceil(padTop + padBottom));
+
+                        if (rw > 0 && rh > 0) {
+                            const bgSampleY = Math.max(0, ry - 3);
+                            const bgPx = bgCtx.getImageData(Math.min(bgCanvas.width - 1, rx + Math.floor(rw / 2)), bgSampleY, 1, 1).data;
+                            bgCtx.fillStyle = `rgb(${bgPx[0]}, ${bgPx[1]}, ${bgPx[2]})`;
+                            bgCtx.fillRect(rx, ry, rw, rh);
+                        }
+                    } catch (e) {}
+
+                    let targetRow = rawRows.find(r => Math.abs(r.y - y) <= 5);
+                    if (!targetRow) {
+                        targetRow = { y: y, items: [] };
+                        rawRows.push(targetRow);
+                    }
+                    targetRow.items.push({ x, width, str: item.str, fontSizePt, isBold, colorHex: textColorHex });
+                });
+
+                rawRows.sort((a, b) => b.y - a.y);
+
+                let rows = rawRows.map(row => {
+                    row.items.sort((a, b) => a.x - b.x);
+                    let cells = [];
+                    let currentCell = null;
+
+                    row.items.forEach(item => {
+                        if (!currentCell) {
+                            currentCell = {
+                                x: item.x,
+                                endX: item.x + item.width,
+                                text: item.str,
+                                fontSizePt: item.fontSizePt,
+                                isBold: item.isBold,
+                                colorHex: item.colorHex
+                            };
+                        } else {
+                            const gap = item.x - currentCell.endX;
+                            if (gap > 16) {
+                                cells.push(currentCell);
+                                currentCell = {
+                                    x: item.x,
+                                    endX: item.x + item.width,
+                                    text: item.str,
+                                    fontSizePt: item.fontSizePt,
+                                    isBold: item.isBold,
+                                    colorHex: item.colorHex
+                                };
+                            } else {
+                                currentCell.text += (gap > 2 ? ' ' : '') + item.str;
+                                currentCell.endX = Math.max(currentCell.endX, item.x + item.width);
+                                if (item.isBold) currentCell.isBold = true;
+                            }
+                        }
+                    });
+                    if (currentCell) cells.push(currentCell);
+
+                    const minX = cells[0].x;
+                    const maxEndX = cells[cells.length - 1].endX;
+                    const centerX = (minX + maxEndX) / 2;
+                    const align = Math.abs(centerX - baseViewport.width / 2) < 40 && (maxEndX - minX) < baseViewport.width * 0.8
+                        ? 'center'
+                        : (minX > baseViewport.width * 0.58 ? 'right' : 'left');
+
+                    return { y: row.y, cells, align, isTableRow: cells.length >= 2 };
+                });
+
+                hybridPages.push({
+                    bgDataUrl: bgCanvas.toDataURL('image/png'),
+                    ptWidth: baseViewport.width,
+                    ptHeight: baseViewport.height,
+                    rows
+                });
+            }
+            return hybridPages;
+        }
+
         async function handleConversionFile(event) {
             const file = event.target.files[0];
             if (!file) return;
@@ -1348,40 +1479,120 @@
 
             try {
                 if (currentConversionType === 'pdf-to-word') {
-                    const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, PageBreak, ImageRun, AlignmentType } = window.docx;
+                    const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, PageBreak, ImageRun, AlignmentType, TextWrappingType, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign } = window.docx;
 
-                    // MODE 1: 100% SAMA PERSIS ASLINYA (Exact Visual & Layout Fidelity)
+                    // MODE 1: VISUAL ASLI + TEKS EDITABEL (Hybrid Layer: Background & Logo di Belakang + Teks Asli Bisa Diedit di Atas)
                     if (conversionFidelity === 'exact') {
-                        const hdPages = await renderPdfPagesAsHighRes(file);
+                        const hybridPages = await extractHybridPageLayers(file);
                         const sections = [];
+                        let previewLines = [];
 
-                        for (let idx = 0; idx < hdPages.length; idx++) {
-                            const p = hdPages[idx];
-                            const imgBytes = await dataUrlToUint8Array(p.dataUrl);
-                            // Konversi point PDF ke pixel Word (96 DPI = 1.3333 px per pt) & twips (20 twips per pt)
+                        for (let idx = 0; idx < hybridPages.length; idx++) {
+                            const p = hybridPages[idx];
+                            const bgBytes = await dataUrlToUint8Array(p.bgDataUrl);
                             const wordPxW = Math.round(p.ptWidth * 1.3333);
                             const wordPxH = Math.round(p.ptHeight * 1.3333);
                             const pageTwipsW = Math.round(p.ptWidth * 20);
                             const pageTwipsH = Math.round(p.ptHeight * 20);
 
+                            let pageChildren = [
+                                // Layer 1: Latar Belakang (Gradien, Bola 3D, Ikon/Logo) mengambang di belakang teks
+                                new Paragraph({
+                                    spacing: { before: 0, after: 0 },
+                                    children: [
+                                        new ImageRun({
+                                            data: bgBytes,
+                                            transformation: { width: wordPxW, height: wordPxH },
+                                            floating: {
+                                                horizontalPosition: {
+                                                    relative: HorizontalPositionRelativeFrom.PAGE,
+                                                    align: HorizontalPositionAlign.LEFT
+                                                },
+                                                verticalPosition: {
+                                                    relative: VerticalPositionRelativeFrom.PAGE,
+                                                    align: VerticalPositionAlign.TOP
+                                                },
+                                                wrap: { type: TextWrappingType.NONE },
+                                                behindDocument: true
+                                            }
+                                        })
+                                    ]
+                                })
+                            ];
+
+                            // Layer 2: Teks & Tabel Asli yang 100% Bisa Diklik & Diedit pada Posisi Vertikal Sesungguhnya
+                            let lastTopY = p.ptHeight;
+                            p.rows.forEach((rowObj, rIdx) => {
+                                const gapPt = Math.max(0, lastTopY - rowObj.y - (rowObj.cells[0]?.fontSizePt || 12));
+                                const spaceBeforeTwips = rIdx === 0
+                                    ? Math.max(0, Math.round((p.ptHeight - rowObj.y - (rowObj.cells[0]?.fontSizePt || 14)) * 20))
+                                    : Math.min(3600, Math.round(gapPt * 18));
+                                lastTopY = rowObj.y;
+
+                                if (rowObj.isTableRow) {
+                                    previewLines.push(rowObj.cells.map(c => c.text).join(' | '));
+                                    pageChildren.push(new Table({
+                                        width: { size: 100, type: WidthType.PERCENTAGE },
+                                        borders: {
+                                            top: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+                                            bottom: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+                                            left: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+                                            right: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+                                            insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+                                            insideVertical: { style: BorderStyle.SINGLE, size: 4, color: "64748B" }
+                                        },
+                                        rows: [
+                                            new TableRow({
+                                                children: rowObj.cells.map(c => new TableCell({
+                                                    width: { size: Math.floor(100 / rowObj.cells.length), type: WidthType.PERCENTAGE },
+                                                    margins: { top: 50, bottom: 50, left: 80, right: 80 },
+                                                    children: [
+                                                        new Paragraph({
+                                                            children: [
+                                                                new TextRun({
+                                                                    text: c.text,
+                                                                    bold: c.isBold,
+                                                                    color: c.colorHex || "0F172A",
+                                                                    font: "Calibri",
+                                                                    size: Math.max(18, Math.min(48, c.fontSizePt * 2))
+                                                                })
+                                                            ]
+                                                        })
+                                                    ]
+                                                }))
+                                            })
+                                        ]
+                                    }));
+                                } else {
+                                    const mainCell = rowObj.cells[0];
+                                    const fullText = rowObj.cells.map(c => c.text).join(' ');
+                                    previewLines.push(fullText);
+                                    const pAlign = rowObj.align === 'center' ? AlignmentType.CENTER : (rowObj.align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT);
+
+                                    pageChildren.push(new Paragraph({
+                                        alignment: pAlign,
+                                        spacing: { before: spaceBeforeTwips, after: 40 },
+                                        children: [
+                                            new TextRun({
+                                                text: fullText,
+                                                bold: mainCell.isBold,
+                                                color: mainCell.colorHex || "0F172A",
+                                                font: "Calibri",
+                                                size: Math.max(18, Math.min(64, mainCell.fontSizePt * 2))
+                                            })
+                                        ]
+                                    }));
+                                }
+                            });
+
                             sections.push({
                                 properties: {
                                     page: {
                                         size: { width: pageTwipsW, height: pageTwipsH },
-                                        margin: { top: 0, right: 0, bottom: 0, left: 0 }
+                                        margin: { top: 360, right: 720, bottom: 360, left: 720 }
                                     }
                                 },
-                                children: [
-                                    new Paragraph({
-                                        spacing: { before: 0, after: 0, line: 240 },
-                                        children: [
-                                            new ImageRun({
-                                                data: imgBytes,
-                                                transformation: { width: wordPxW, height: wordPxH }
-                                            })
-                                        ]
-                                    })
-                                ]
+                                children: pageChildren
                             });
                         }
 
@@ -1389,7 +1600,7 @@
                         const blob = await Packer.toBlob(doc);
                         showConversionResult(
                             `${baseName}.docx`,
-                            `Berhasil mengonversi ${hdPages.length} halaman PDF ke .docx dengan tata letak, gradien, logo & font 100% identik seperti file aslinya.`,
+                            previewLines.slice(0, 20).join('\n') || `Berhasil mengonversi ${hybridPages.length} halaman PDF ke .docx dengan visual asli dan teks yang bisa diedit.`,
                             blob
                         );
                         return;
@@ -1528,35 +1739,74 @@
                     showConversionResult(`${baseName}.docx`, previewLines.slice(0, 22).join('\n'), blob);
                 } 
                 else if (currentConversionType === 'pdf-to-excel') {
-                    // MODE 1: 100% SAMA PERSIS ASLINYA (Exact Visual & Layout Fidelity di Excel)
+                    // MODE 1: VISUAL ASLI + SEL EDITABEL DI EXCEL
                     if (conversionFidelity === 'exact') {
-                        const hdPages = await renderPdfPagesAsHighRes(file);
+                        const extractedPages = await extractRichContentFromPdf(file);
                         const workbook = new ExcelJS.Workbook();
+                        let previewLines = [];
 
-                        for (let idx = 0; idx < hdPages.length; idx++) {
-                            const p = hdPages[idx];
-                            const worksheet = workbook.addWorksheet(`Halaman_${idx + 1}`, {
-                                views: [{ showGridLines: false }]
+                        for (let pageIdx = 0; pageIdx < extractedPages.length; pageIdx++) {
+                            const pageData = extractedPages[pageIdx];
+                            const worksheet = workbook.addWorksheet(`Halaman_${pageIdx + 1}`);
+                            let currentExcelRow = 1;
+
+                            if (pageData.images.length > 0) {
+                                for (const imgObj of pageData.images) {
+                                    try {
+                                        const imageId = workbook.addImage({
+                                            base64: imgObj.dataUrl,
+                                            extension: 'png',
+                                        });
+                                        worksheet.addImage(imageId, {
+                                            tl: { col: 0, row: currentExcelRow - 1 },
+                                            ext: { width: Math.min(200, imgObj.width), height: Math.min(90, imgObj.height) }
+                                        });
+                                        currentExcelRow += 5;
+                                    } catch (e) {}
+                                }
+                            }
+
+                            const maxCols = Math.max(...pageData.rows.map(r => r.cells.length), 1);
+                            let colMaxLengths = new Array(maxCols).fill(12);
+
+                            pageData.rows.forEach((rowObj, rIdx) => {
+                                previewLines.push(rowObj.cells.map(c => c.text).join('\t'));
+                                const excelRow = worksheet.getRow(currentExcelRow);
+                                rowObj.cells.forEach((cellObj, cIdx) => {
+                                    const cell = excelRow.getCell(cIdx + 1);
+                                    cell.value = cellObj.text;
+                                    cell.font = {
+                                        name: 'Calibri',
+                                        size: Math.max(10, Math.min(18, Math.round((cellObj.fontSize || 22) / 2))),
+                                        bold: cellObj.bold || (rowObj.isTableRow && rIdx === 0)
+                                    };
+                                    cell.alignment = {
+                                        vertical: 'middle',
+                                        horizontal: cellObj.align || 'left',
+                                        wrapText: true
+                                    };
+                                    if (rowObj.isTableRow || rowObj.hasBorder || cellObj.hasBorder) {
+                                        cell.border = {
+                                            top: { style: 'thin', color: { argb: 'FF334155' } },
+                                            left: { style: 'thin', color: { argb: 'FF334155' } },
+                                            bottom: { style: 'thin', color: { argb: 'FF334155' } },
+                                            right: { style: 'thin', color: { argb: 'FF334155' } }
+                                        };
+                                    }
+                                    colMaxLengths[cIdx] = Math.max(colMaxLengths[cIdx], (cellObj.text || '').length);
+                                });
+                                excelRow.commit();
+                                currentExcelRow++;
                             });
-                            const imageId = workbook.addImage({
-                                base64: p.dataUrl,
-                                extension: 'png',
-                            });
-                            const excelW = Math.round(p.ptWidth * 1.25);
-                            const excelH = Math.round(p.ptHeight * 1.25);
-                            worksheet.addImage(imageId, {
-                                tl: { col: 0, row: 0 },
-                                ext: { width: excelW, height: excelH }
+
+                            colMaxLengths.forEach((len, idx) => {
+                                worksheet.getColumn(idx + 1).width = Math.min(Math.max(len + 4, 14), 48);
                             });
                         }
 
                         const buffer = await workbook.xlsx.writeBuffer();
                         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-                        showConversionResult(
-                            `${baseName}.xlsx`,
-                            `Berhasil mengonversi ${hdPages.length} halaman PDF ke .xlsx dengan tata letak, border tabel, dan logo 100% sama persis seperti aslinya.`,
-                            blob
-                        );
+                        showConversionResult(`${baseName}.xlsx`, previewLines.slice(0, 22).join('\n'), blob);
                         return;
                     }
 
