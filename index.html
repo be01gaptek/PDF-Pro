@@ -30,6 +30,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
     <!-- SheetJS (xlsx) untuk membaca & membuat Excel (.xlsx) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- docx.js untuk membuat file .docx OpenXML asli yang valid & anti-korup -->
+    <script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
     <!-- html2pdf.js untuk konversi HTML (dari Word/Excel) ke PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
@@ -235,7 +237,7 @@
                     </div>
 
                     <!-- Pembungkus Kanvas Ganda (Render PDF + Lapisan Edit/Sorot/Tanda Tangan) -->
-                    <div class="relative shadow-2xl bg-white rounded-sm overflow-hidden select-none">
+                    <div id="canvas-wrapper" class="relative shadow-2xl bg-white rounded-sm overflow-hidden select-none origin-center transition-transform duration-75">
                         <canvas id="pdf-render-canvas" class="block max-w-full h-auto"></canvas>
                         <canvas id="pdf-annotation-canvas" class="absolute inset-0 w-full h-full touch-none"></canvas>
                     </div>
@@ -262,8 +264,8 @@
                             <i class="fa-solid fa-arrow-right text-slate-400 text-xs"></i>
                             <span class="w-9 h-9 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><i class="fa-solid fa-file-word"></i></span>
                         </div>
-                        <h3 class="font-semibold text-sm text-slate-900">PDF ke Word</h3>
-                        <p class="text-xs text-slate-500 mt-0.5">Ekstrak teks PDF menjadi dokumen .doc</p>
+                        <h3 class="font-semibold text-sm text-slate-900">PDF ke Word (.docx)</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Ekstrak teks & tabel PDF ke file .docx asli</p>
                     </button>
 
                     <button onclick="selectConversionType('pdf-to-excel')" id="conv-pdf-to-excel" class="conv-card p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 bg-white text-left transition-all">
@@ -392,13 +394,13 @@
         let interactionMode = null; // 'drag' | 'resize'
         let dragOffset = { x: 0, y: 0 };
         let initialFontSize = 16;
-        let resizeStartX = 0;
-        const signatureImageCache = {};
-
-        // State Usap Layar (Swipe) untuk Mode Baca
+        // State Usap Layar (Swipe) & Cubit Zoom (Pinch-to-Zoom)
         let swipeStartX = 0;
         let swipeStartY = 0;
         let isSwiping = false;
+        let isPinching = false;
+        let initialPinchDistance = 0;
+        let pinchCurrentRatio = 1;
 
         // Elemen Kanvas
         const renderCanvas = document.getElementById('pdf-render-canvas');
@@ -559,7 +561,7 @@
             redrawAnnotations();
         }
 
-        function toggleFullReadMode() {
+        async function toggleFullReadMode() {
             isFullView = !isFullView;
             const container = document.getElementById('pdf-viewer-container');
             const fvControls = document.getElementById('full-view-controls');
@@ -568,16 +570,45 @@
                 setTool('view');
                 selectedAnnotation = null;
                 redrawAnnotations();
-                container.classList.add('fixed', 'inset-0', 'z-40', 'rounded-none', 'p-2', 'sm:p-6', 'bg-slate-900');
-                container.classList.remove('rounded-2xl', 'border');
+                container.classList.add('fixed', 'inset-0', 'w-screen', 'h-screen', 'z-40', 'rounded-none', 'p-0', 'sm:p-2', 'bg-slate-950');
+                container.classList.remove('rounded-2xl', 'border', 'p-4', 'sm:p-8', 'min-h-[65vh]');
                 fvControls.classList.remove('hidden');
-                showToast('Mode Full View aktif. Usap kiri/kanan untuk pindah halaman.', 'info');
+
+                // Aktifkan Fullscreen API bawaan browser agar bar alamat & status tersembunyi penuh
+                try {
+                    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+                        await document.documentElement.requestFullscreen();
+                    }
+                } catch (e) {}
+
+                // Sesuaikan skala PDF agar memenuhi layar perangkat secara optimal
+                if (pdfDoc) {
+                    const page = await pdfDoc.getPage(currentPage);
+                    const baseViewport = page.getViewport({ scale: 1.0 });
+                    const fitScale = Math.min(window.innerWidth / baseViewport.width, window.innerHeight / baseViewport.height);
+                    currentScale = Math.max(0.6, Math.min(2.5, Number(fitScale.toFixed(2))));
+                    await renderPdfPage(currentPage);
+                }
+                showToast('Mode Full Layar aktif. Cubit layar dengan 2 jari untuk zoom & usap untuk pindah halaman.', 'info');
             } else {
-                container.classList.remove('fixed', 'inset-0', 'z-40', 'rounded-none', 'p-2', 'sm:p-6', 'bg-slate-900');
-                container.classList.add('rounded-2xl', 'border');
+                container.classList.remove('fixed', 'inset-0', 'w-screen', 'h-screen', 'z-40', 'rounded-none', 'p-0', 'sm:p-2', 'bg-slate-950');
+                container.classList.add('rounded-2xl', 'border', 'p-4', 'sm:p-8', 'min-h-[65vh]');
                 fvControls.classList.add('hidden');
+
+                try {
+                    if (document.fullscreenElement && document.exitFullscreen) {
+                        await document.exitFullscreen();
+                    }
+                } catch (e) {}
             }
         }
+
+        // Sinkronkan state jika pengguna keluar dari Fullscreen lewat tombol Back HP / ESC
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && isFullView) {
+                toggleFullReadMode();
+            }
+        });
 
         function changeZoom(delta) {
             const newScale = Math.max(0.5, Math.min(2.5, currentScale + delta));
@@ -751,6 +782,19 @@
         }
 
         function handlePointerDown(e) {
+            // Deteksi 2 jari sentuhan untuk Pinch-to-Zoom interaktif
+            if (e.touches && e.touches.length === 2) {
+                if (e.cancelable) e.preventDefault();
+                isPinching = true;
+                isSwiping = false;
+                interactionMode = null;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                initialPinchDistance = Math.hypot(dx, dy);
+                pinchCurrentRatio = 1;
+                return;
+            }
+
             const pos = getCanvasCoords(e);
             if (!pageAnnotations[currentPage]) pageAnnotations[currentPage] = [];
 
@@ -834,6 +878,22 @@
         }
 
         function handlePointerMove(e) {
+            // Proses Pinch-to-Zoom 2 jari secara real-time dan halus
+            if (isPinching && e.touches && e.touches.length === 2) {
+                if (e.cancelable) e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const currentDist = Math.hypot(dx, dy);
+                if (initialPinchDistance > 0) {
+                    pinchCurrentRatio = Math.max(0.5, Math.min(2.5, currentDist / initialPinchDistance));
+                    const wrapper = document.getElementById('canvas-wrapper');
+                    wrapper.style.transform = `scale(${pinchCurrentRatio})`;
+                    const previewZoom = Math.round(Math.max(0.5, Math.min(3.0, currentScale * pinchCurrentRatio)) * 100);
+                    document.getElementById('zoom-level').textContent = `${previewZoom}%`;
+                }
+                return;
+            }
+
             const pos = getCanvasCoords(e);
 
             // Geser atau Ubah Ukuran Teks / Tanda Tangan
@@ -889,6 +949,23 @@
         }
 
         function handlePointerUp(e) {
+            // Selesai Pinch-to-Zoom: terapkan resolusi render PDF yang tajam sesuai skala baru
+            if (isPinching) {
+                if (!e.touches || e.touches.length < 2) {
+                    isPinching = false;
+                    const wrapper = document.getElementById('canvas-wrapper');
+                    wrapper.style.transform = '';
+                    const targetScale = Math.max(0.5, Math.min(3.0, Number((currentScale * pinchCurrentRatio).toFixed(2))));
+                    if (Math.abs(targetScale - currentScale) >= 0.04) {
+                        currentScale = targetScale;
+                        renderPdfPage(currentPage);
+                    } else {
+                        document.getElementById('zoom-level').textContent = `${Math.round(currentScale * 100)}%`;
+                    }
+                }
+                return;
+            }
+
             // Selesai Geser/Resize Objek
             if (interactionMode) {
                 interactionMode = null;
@@ -1194,47 +1271,98 @@
             try {
                 if (currentConversionType === 'pdf-to-word') {
                     const structuredPages = await extractStructuredContentFromPdf(file);
-                    let htmlBody = '';
+                    const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, PageBreak } = window.docx;
+                    
+                    let docChildren = [];
                     let previewLines = [];
 
                     structuredPages.forEach((pageRows, idx) => {
-                        if (idx > 0) htmlBody += `<br style="page-break-before: always;" />`;
+                        if (idx > 0) {
+                            docChildren.push(new Paragraph({ children: [new PageBreak()] }));
+                        }
                         
-                        // Kelompokkan baris berurutan yang memiliki banyak kolom menjadi satu kesatuan <table> HTML
+                        // Kelompokkan baris berurutan yang memiliki banyak kolom menjadi Tabel OpenXML asli
                         let i = 0;
                         while (i < pageRows.length) {
                             if (pageRows[i].isTableRow) {
-                                let tableRows = [];
+                                let tableRowsData = [];
                                 while (i < pageRows.length && pageRows[i].isTableRow) {
-                                    tableRows.push(pageRows[i].cells);
+                                    tableRowsData.push(pageRows[i].cells);
                                     previewLines.push(pageRows[i].cells.join(' | '));
                                     i++;
                                 }
-                                htmlBody += `<table border="1" cellspacing="0" cellpadding="6" style="border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 11pt;">`;
-                                tableRows.forEach((cells, rIdx) => {
-                                    const bg = rIdx === 0 ? 'background-color: #f1f5f9; font-weight: bold;' : '';
-                                    htmlBody += `<tr style="${bg}">${cells.map(c => `<td style="border: 1px solid #94a3b8; padding: 6px;">${escapeHtml(c)}</td>`).join('')}</tr>`;
+
+                                // Samakan jumlah kolom di setiap baris tabel agar struktur XML Word valid 100%
+                                const maxCols = Math.max(...tableRowsData.map(r => r.length), 1);
+                                const docxTableRows = tableRowsData.map((cells, rIdx) => {
+                                    const paddedCells = Array.from({ length: maxCols }, (_, cIdx) => cells[cIdx] || '');
+                                    return new TableRow({
+                                        tableHeader: rIdx === 0,
+                                        children: paddedCells.map(cellText => new TableCell({
+                                            width: { size: Math.floor(100 / maxCols), type: WidthType.PERCENTAGE },
+                                            shading: rIdx === 0 ? { fill: "F1F5F9", type: ShadingType.CLEAR, color: "auto" } : undefined,
+                                            margins: { top: 80, bottom: 80, left: 120, right: 120 },
+                                            children: [
+                                                new Paragraph({
+                                                    children: [
+                                                        new TextRun({
+                                                            text: cellText,
+                                                            bold: rIdx === 0,
+                                                            font: "Calibri",
+                                                            size: 22
+                                                        })
+                                                    ]
+                                                })
+                                            ]
+                                        }))
+                                    });
                                 });
-                                htmlBody += `</table>`;
+
+                                docChildren.push(new Table({
+                                    width: { size: 100, type: WidthType.PERCENTAGE },
+                                    borders: {
+                                        top: { style: BorderStyle.SINGLE, size: 4, color: "94A3B8" },
+                                        bottom: { style: BorderStyle.SINGLE, size: 4, color: "94A3B8" },
+                                        left: { style: BorderStyle.SINGLE, size: 4, color: "94A3B8" },
+                                        right: { style: BorderStyle.SINGLE, size: 4, color: "94A3B8" },
+                                        insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" },
+                                        insideVertical: { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" }
+                                    },
+                                    rows: docxTableRows
+                                }));
+                                docChildren.push(new Paragraph({ text: "" }));
                             } else {
                                 const text = pageRows[i].cells.join(' ');
-                                htmlBody += `<p style="margin: 6px 0;">${escapeHtml(text)}</p>`;
+                                docChildren.push(new Paragraph({
+                                    spacing: { after: 120 },
+                                    children: [
+                                        new TextRun({
+                                            text: text,
+                                            font: "Calibri",
+                                            size: 22
+                                        })
+                                    ]
+                                }));
                                 previewLines.push(text);
                                 i++;
                             }
                         }
                     });
-                    
-                    // Buat dokumen Word berbasis HTML (.doc) dengan dukungan tabel asli MS Word
-                    const wordHtml = `
-                        <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-                        <head><meta charset='utf-8'><title>${baseName}</title></head>
-                        <body style="font-family: Calibri, Arial, sans-serif; line-height: 1.5;">
-                            ${htmlBody}
-                        </body></html>
-                    `;
-                    const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
-                    showConversionResult(`${baseName}.doc`, previewLines.slice(0, 20).join('\n'), blob);
+
+                    // Pastikan dokumen tidak kosong
+                    if (docChildren.length === 0) {
+                        docChildren.push(new Paragraph({ children: [new TextRun({ text: "Dokumen PDF kosong atau berupa gambar pindaian.", font: "Calibri", size: 22 })] }));
+                    }
+
+                    const doc = new Document({
+                        sections: [{
+                            properties: {},
+                            children: docChildren
+                        }]
+                    });
+
+                    const blob = await Packer.toBlob(doc);
+                    showConversionResult(`${baseName}.docx`, previewLines.slice(0, 20).join('\n'), blob);
                 } 
                 else if (currentConversionType === 'pdf-to-excel') {
                     const structuredPages = await extractStructuredContentFromPdf(file);
